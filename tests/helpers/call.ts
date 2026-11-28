@@ -1,8 +1,8 @@
 import { expect, type BrowserContext, type Page, type WebSocketRoute } from "@playwright/test";
 
 // 실제 마이크·운영 서버 없이 합성 음성과 로컬 WebRTC로 통화를 검증한다.
-export async function setup(context: BrowserContext) {
-  await context.addInitScript(() => {
+export async function setup(context: BrowserContext, microphoneLevel = 0.1) {
+  await context.addInitScript((microphoneLevel) => {
     Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async (constraints?: MediaStreamConstraints) => {
       if (constraints?.video) {
         const canvas = document.createElement("canvas");
@@ -17,7 +17,7 @@ export async function setup(context: BrowserContext) {
       await context.resume();
       const oscillator = context.createOscillator();
       const level = context.createGain();
-      level.gain.value = 0.1;
+      level.gain.value = microphoneLevel;
       const output = context.createMediaStreamDestination();
       oscillator.connect(level).connect(output);
       oscillator.start();
@@ -25,7 +25,7 @@ export async function setup(context: BrowserContext) {
       (window as any).__testCaptureGain = level;
       return output.stream;
     } });
-  });
+  }, microphoneLevel);
   await context.route("**/api/calls/config", (route) => route.fulfill({ json: {
     success: true, data: { iceServers: [], maxParticipants: 4 },
   } }));

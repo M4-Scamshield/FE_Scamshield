@@ -9,10 +9,13 @@ import { AnalysisPanel } from "../analysis/AnalysisPanel";
 import { TranscriptPanel } from "../analysis/TranscriptPanel";
 import { BrandLogo } from "../common/BrandLogo";
 import { useSpeaking } from "../../hooks/call/useSpeaking";
+import { useActiveSpeaker } from "../../hooks/call/useActiveSpeaker";
 import { useChatConversations } from "../../hooks/call/useChatConversations";
 import { SoundSettings } from "./SoundSettings";
 import { ChatPanel } from "./ChatPanel";
 import { CallRiskBanner } from "./CallRiskBanner";
+import { MiniCall } from "./MiniCall";
+import { ParticipantVideo } from "./ParticipantVideo";
 import { ParticipantSoundMenu, type SoundMenuTarget } from "./ParticipantSoundMenu";
 import { DEFAULT_PEER_SOUND } from "../../hooks/call/useSoundSettings";
 import type { UploaderState } from "../../services/analysis/PcmUploader";
@@ -55,6 +58,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
   const seconds = useCallTimer(status === "connected");
   const [copied, setCopied] = useState(false);
   const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [miniDismissed, setMiniDismissed] = useState(false);
   const [analysisView, setAnalysisView] = useState<"risk" | "findings">("risk");
   const viewTabs = useRef<(HTMLButtonElement | null)[]>([]);
   const [seenAnalysis, setSeenAnalysis] = useState<string | null>(null);
@@ -78,6 +82,9 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
   };
   const [speakerHighlight, setSpeakerHighlight] = useState<{ trackId: string; pulse: number; scrollToTile: boolean } | null>(null);
   const [soundMenuTarget, setSoundMenuTarget] = useState<SoundMenuTarget | null>(null);
+  const activeSpeaker = useActiveSpeaker(joined?.self ?? null, peers);
+  const miniIsMe = activeSpeaker.id === joined?.self.id;
+  const miniPeer = peers.find((peer) => peer.info.id === activeSpeaker.id);
   const closeSoundMenu = useCallback(() => setSoundMenuTarget(null), []);
   const soundMenuIsMe = soundMenuTarget?.participantId === joined?.self.id;
   const soundMenuPeer = peers.find((peer) => peer.info.id === soundMenuTarget?.participantId);
@@ -156,6 +163,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
   const currentView = analysisOpen ? analysisView : "call";
   const changeView = (view: "call" | "risk" | "findings") => {
     setAnalysisOpen(view !== "call");
+    if (view === "call") setMiniDismissed(false);
     if (view !== "call") {
       setAnalysisView(view);
       setWarningOpen(false);
@@ -244,6 +252,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
                           stream={call.micStream}
                           track={analysis.tracks[joined.self.id]}
                           muted={muted}
+                          onVoiceChange={activeSpeaker.onVoiceChange}
                           soundMenuOpen={soundMenuIsMe && soundMenuTarget !== null}
                           onSoundMenu={setSoundMenuTarget}
                           evidencePulse={speakerHighlight?.trackId === joined.self.id ? speakerHighlight.pulse : undefined}
@@ -264,6 +273,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
                           danger={dangerousTracks.has(p.info.id)}
                           video={p.video}
                           muted={p.muted}
+                          onVoiceChange={activeSpeaker.onVoiceChange}
                         />
                       ))}
                     </AnimatePresence>
@@ -277,7 +287,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
             <div id="call-live-analysis" className="live-analysis-container" hidden={!analysisOpen}>
               {watch.degraded && <p className="watch-warn" role="status">분석 연결이 끊겼어요 · 재연결 중</p>}
               <AnalysisPanel analysis={analysis} names={names.current} onSelectSpeaker={(trackId) => highlightSpeaker(trackId, false)} onRevealTranscript={revealTranscript}
-                view={analysisView}
+                view={analysisView} visible={analysisOpen}
                 transcript={<TranscriptPanel
                   hidden={analysisView !== "findings"}
                   selfId={joined?.self.id} selectedSpeaker={transcriptSpeaker} onSelectFilter={setTranscriptSpeaker}
@@ -289,6 +299,20 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
             </div>
           </motion.div>
 
+          <MiniCall open={analysisOpen && !miniDismissed} chatOpen={chatOpen}
+            participant={miniIsMe ? joined?.self ?? null : miniPeer?.info ?? null}
+            video={miniIsMe ? camera : miniPeer?.video ?? null} me={miniIsMe}
+            muted={miniIsMe ? muted : miniPeer?.muted ?? false}
+            speaking={activeSpeaker.speaking}
+            danger={activeSpeaker.id !== null && dangerousTracks.has(activeSpeaker.id)}
+            onReturn={() => {
+              changeView("call");
+              viewTabs.current[0]?.focus({ preventScroll: true });
+            }}
+            onClose={() => {
+              setMiniDismissed(true);
+              viewTabs.current[analysisView === "risk" ? 1 : 2]?.focus({ preventScroll: true });
+            }} />
           <ChatPanel open={chatOpen} chat={chat} selfId={joined?.self.id} ready={call.chatReady}
             onSend={call.sendChat} onClose={closeChat} />
         </div>
@@ -364,6 +388,7 @@ interface ParticipantTileProps {
   evidencePulse?: number;
   danger?: boolean;
   video?: MediaStream | null;
+  onVoiceChange: (id: string, speaking: boolean, startedAt: number | null) => void;
 }
 
 // popLayout 이 퇴장할 카드의 위치를 보존할 수 있도록 실제 li 에 ref 를 전달한다.
@@ -381,9 +406,13 @@ const ParticipantTile = forwardRef<HTMLLIElement, ParticipantTileProps>(function
   evidencePulse,
   danger = false,
   video = null,
+  onVoiceChange,
 }, ref) {
   const present = useIsPresent();
   const voice = useSpeaking(present && !muted ? stream : null);
+  useEffect(() => {
+    onVoiceChange(info.id, voice.speaking, voice.startedAt);
+  }, [info.id, voice.speaking, voice.startedAt, onVoiceChange]);
   return (
     <motion.li
       ref={ref}
@@ -428,7 +457,7 @@ const ParticipantTile = forwardRef<HTMLLIElement, ParticipantTileProps>(function
       style={{ pointerEvents: present ? undefined : "none", "--voice-level": voice.level } as CSSProperties}
     >
       <div className="participant-surface">
-        {video && <TileVideo stream={video} mirror={me} />}
+        {video && <ParticipantVideo stream={video} mirror={me} />}
         {evidencePulse !== undefined && <span key={evidencePulse} className="speaker-warning-highlight" aria-hidden />}
         <motion.div layout="position" className="participant-placeholder"><span className="initial" aria-hidden>{Array.from(info.name)[0]}</span></motion.div>
         <motion.div layout="position" className="participant-bottom">
@@ -440,18 +469,6 @@ const ParticipantTile = forwardRef<HTMLLIElement, ParticipantTileProps>(function
     </motion.li>
   );
 });
-
-/** 타일을 꽉 채우는 영상. 소리는 PeerAudio 가 내므로 여기선 끈다. 내 화면은 거울처럼 좌우 반전 */
-function TileVideo({ stream, mirror }: { stream: MediaStream; mirror: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.srcObject = stream;
-    el.play().catch(() => {});
-  }, [stream]);
-  return <video ref={ref} className="participant-video" data-mirror={mirror || undefined} autoPlay playsInline muted />;
-}
 
 function PeerAudio({ stream, volume, muted }: { stream: MediaStream | null; volume: number; muted: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);

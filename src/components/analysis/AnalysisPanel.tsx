@@ -19,6 +19,7 @@ export function AnalysisPanel({
   onSelectSpeaker,
   onRevealTranscript,
   view,
+  visible,
   transcript,
 }: {
   analysis: ReturnType<typeof useAnalysis>;
@@ -26,6 +27,7 @@ export function AnalysisPanel({
   onSelectSpeaker: (trackId: string) => void;
   onRevealTranscript: () => void;
   view: "risk" | "findings";
+  visible: boolean;
   transcript: ReactNode;
 }) {
   const { status, error, alert, warnings, action, judged, lines, riskHistory, reply } = analysis;
@@ -71,7 +73,7 @@ export function AnalysisPanel({
         </section>
         <section className="risk-trend" aria-label="실시간 위험도 추이">
           <h3>실시간 위험도 추이</h3>
-          <RiskTimeline samples={riskHistory} expanded />
+          <RiskTimeline samples={riskHistory} live={status === "on" && analysis.riskLive && !disconnected} visible={visible && view === "risk"} expanded />
         </section>
       </div>
     </div>
