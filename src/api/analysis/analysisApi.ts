@@ -46,15 +46,80 @@ export function audioSocketUrl(call: AnalysisCall, trackId: string, epoch: numbe
 
 /** AI 판단 진행 상황. analyzed_to = 판단이 끝난 마지막 발화 seq, current_score = 가장 최근 판단의 위험도(0~100) */
 export interface AnalysisState {
+  call_id?: string;
   current_score?: number | null;
   analyzed_to?: number | null;
+  risk_status?: string | null;
+  last_event_seq?: number;
+  analysis_progress?: AnalysisProgressEvent | null;
+  analysis_result?: AnalysisResultEvent | null;
   /** 가장 최근 판단의 action 과 AI 근거. OBSERVE 인데 reason 이 있으면 AI 가 의심을 다시 확인해 오탐으로 본 것 */
   action?: string | null;
   reason?: string | null;
 }
 
-export async function getAnalysisState(call: AnalysisCall): Promise<AnalysisState> {
-  const res = await fetch(`/api/analysis/calls/${call.callId}`, { headers: { Authorization: `Bearer ${call.token}` } });
+export interface AnalysisFailure {
+  stage: string;
+  code: string;
+  state: string | null;
+  attempts: number;
+  seqs: number[];
+}
+
+interface AnalysisJobEvent {
+  eventSeq: number;
+  callId: string;
+  jobId: number;
+  /** BE 작업 시도. progress.attempt는 AI 단계 내 시도다. */
+  attempt: number;
+  stateVersion: number;
+  coveredFrom: number;
+  coveredTo: number;
+}
+
+export interface AnalysisProgressEvent extends AnalysisJobEvent {
+  progress: {
+    status: "analyzing" | "completed" | "failed";
+    stage?: string | null;
+    state?: string | null;
+    attempt?: number;
+    seqs: number[];
+    failures?: AnalysisFailure[];
+  };
+}
+
+export interface AnalysisFinding {
+  code: string;
+  name: string;
+  points: number;
+  reason?: string | null;
+  message?: string | null;
+  evidenceSeqs?: number[];
+  evidence_seqs?: number[];
+  context_seqs?: number[];
+}
+
+export interface AnalysisResultEvent extends AnalysisJobEvent {
+  analysis_status: "completed" | "failed";
+  status: string | null;
+  score: number | null;
+  action: string | null;
+  message?: string | null;
+  reason?: string | null;
+  failures: AnalysisFailure[];
+  successfulSeqs?: number[];
+  failedSeqs?: number[];
+  analyzedTo: number;
+  adoptedCurrent: boolean;
+  stateApplied: boolean;
+  evidenceSeqs?: number[];
+  evidence_seqs?: number[];
+  context_seqs?: number[];
+  findings?: AnalysisFinding[];
+}
+
+export async function getAnalysisState(call: AnalysisCall, signal?: AbortSignal): Promise<AnalysisState> {
+  const res = await fetch(`/api/analysis/calls/${call.callId}`, { headers: { Authorization: `Bearer ${call.token}` }, signal });
   if (!res.ok) throw new Error(`상태 조회 실패 (HTTP ${res.status})`);
   return res.json();
 }
