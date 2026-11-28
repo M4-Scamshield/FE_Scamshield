@@ -30,6 +30,8 @@ export interface RiskSample {
 }
 
 const RISK_HISTORY_LIMIT = 1200;
+// 조회가 오래 멈추면 마지막 점수를 무기한 실시간 값처럼 이어 그리지 않는다.
+export const RISK_SAMPLE_STALE_MS = 4500;
 
 /**
  * AI 가 위험으로 판정한 사기 수법 하나 (예: F1 자산 넘기기).
@@ -101,7 +103,9 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
   // AI 판단 진행: 어디까지 판단했고 최근 위험도가 얼마인지. 정상 판정은 SSE 로 오지 않아서 상태 API 로 읽는다
   const [judged, setJudged] = useState<Judged>(NOT_JUDGED);
   const [riskHistory, setRiskHistory] = useState<RiskSample[]>([]);
+  const [riskLive, setRiskLive] = useState(false);
   const riskStartRef = useRef<number | null>(null);
+  const riskLastReceivedRef = useRef<number | null>(null);
   const warningScoreRef = useRef<number | null>(null);
   const riskSegmentRef = useRef(0);
   const riskGapRef = useRef(false);
@@ -112,10 +116,12 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
 
   const recordRisk = useCallback((score: number | null | undefined, receivedAt = Date.now()) => {
     if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 100 || riskStartRef.current === null) return;
-    if (riskGapRef.current) {
+    if (riskGapRef.current || (riskLastReceivedRef.current !== null && receivedAt - riskLastReceivedRef.current > RISK_SAMPLE_STALE_MS)) {
       riskSegmentRef.current += 1;
       riskGapRef.current = false;
     }
+    riskLastReceivedRef.current = receivedAt;
+    setRiskLive(true);
     const sample: RiskSample = { receivedAt, elapsedMs: Math.max(0, receivedAt - riskStartRef.current), score, segment: riskSegmentRef.current };
     setRiskHistory((previous) => {
       const last = previous.at(-1);
@@ -158,7 +164,9 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
     setStreamDown(false);
     setJudged(NOT_JUDGED);
     setRiskHistory([]);
+    setRiskLive(false);
     riskStartRef.current = null;
+    riskLastReceivedRef.current = null;
     warningScoreRef.current = null;
     riskSegmentRef.current = 0;
     riskGapRef.current = false;
@@ -212,7 +220,7 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
         setStreamDown(false);
       };
       // EventSource 가 알아서 다시 붙는다. 그동안 화면이 "듣는 중"으로 남지 않게 표시만 한다
-      source.onerror = () => { setStreamDown(true); riskGapRef.current = true; };
+      source.onerror = () => { setStreamDown(true); setRiskLive(false); riskGapRef.current = true; };
 
       startUpload(joined.self.id, micStream);
       setStatus("on");
@@ -254,7 +262,10 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
           recordRisk(warningScoreRef.current ?? s.current_score);
         }
       } catch {
-        if (!cancelled && callRef.current === call) riskGapRef.current = true;
+        if (!cancelled && callRef.current === call) {
+          riskGapRef.current = true;
+          setRiskLive(false);
+        }
         // 일시 오류는 다음 주기에 다시 읽는다. 연결 끊김 표시는 SSE·업로드 상태가 맡는다
       } finally {
         polling = false;
@@ -285,5 +296,5 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
     [action],
   );
 
-  return { status, error, alert, warnings, action, tracks, lines, streamDown, judged, riskHistory, enable, disable, reply };
+  return { status, error, alert, warnings, action, tracks, lines, streamDown, judged, riskHistory, riskLive, enable, disable, reply };
 }

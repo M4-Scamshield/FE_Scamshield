@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Route } from "@playwright/test";
 import { setup, join } from "./helpers/call";
 
 test.beforeEach(async ({ context }) => {
@@ -31,6 +31,106 @@ async function publish(page: Page, type: string, data: Record<string, unknown>) 
     new MessageEvent(type, { data: JSON.stringify(data) }),
   ), { type, data });
 }
+
+test("risk timeline advances between delayed responses without inventing samples and breaks after a stall", async ({ page, context }) => {
+  await page.clock.install();
+  let requests = 0;
+  let pending: Route | undefined;
+  await context.route("**/api/analysis/calls/live-analysis", (route) => {
+    requests++;
+    if (requests > 1) { pending = route; return; }
+    return route.fulfill({ json: { current_score: 24, analyzed_to: 1 } });
+  });
+  await join(page, "나");
+  await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
+  const timeline = page.getByTestId("risk-timeline");
+  const point = page.getByTestId("risk-chart-point");
+  await expect(point).toHaveAttribute("data-score", "24");
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  await page.clock.runFor(1500);
+  await expect.poll(() => !!pending).toBe(true);
+  const sampleCount = await timeline.getAttribute("data-samples");
+  let previousX = Number(await point.getAttribute("cx"));
+  // 1.5초 조회 응답이 오지 않는 동안에도 0.2초마다 진행한다. 실제 이력은 늘리지 않는다.
+  for (let i = 0; i < 4; i++) {
+    await page.clock.runFor(200);
+    const currentX = Number(await point.getAttribute("cx"));
+    expect(currentX).toBeGreaterThan(previousX);
+    previousX = currentX;
+    await expect(timeline).toHaveAttribute("data-samples", sampleCount!);
+    await expect(point).toHaveAttribute("data-score", "24");
+  }
+  // 응답이 장시간 멈추면 연장을 멈추고, 재개된 응답과는 구간을 분리한다.
+  await page.clock.runFor(5000);
+  const stoppedX = await point.getAttribute("cx");
+  await page.clock.runFor(1000);
+  await expect(point).toHaveAttribute("cx", stoppedX!);
+  expect(requests).toBe(2);
+  await pending!.fulfill({ json: { current_score: 38, analyzed_to: 2 } });
+  await expect(point).toHaveAttribute("data-score", "38");
+  await expect(page.getByTestId("risk-chart-segment")).toHaveCount(2);
+  await timeline.focus();
+  await timeline.press("Home");
+  await expect(timeline).toContainText("수신 시각");
+  await expect(timeline).toContainText("24점");
+  const selectedCaption = await timeline.locator("figcaption").textContent();
+  await page.clock.runFor(200);
+  await expect(timeline.locator("figcaption")).toHaveText(selectedCaption!);
+  await timeline.press("End");
+  await expect(timeline).toContainText("38점");
+});
+
+test("risk timeline grows its time axis continuously across ten seconds", async ({ page }) => {
+  await page.clock.install();
+  await join(page, "나");
+  await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
+  await expect(page.getByTestId("risk-chart-point")).toHaveAttribute("data-score", "24");
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  const endLabel = page.locator(".risk-chart-time").last();
+  const endSeconds = async () => {
+    const [minutes, seconds] = (await endLabel.textContent())!.split(":").map(Number);
+    return minutes * 60 + seconds;
+  };
+  const initialEnd = await endSeconds();
+  let previousEnd = initialEnd;
+  for (let i = 0; i < 12; i++) {
+    await page.clock.runFor(1000);
+    const currentEnd = await endSeconds();
+    expect(currentEnd).toBeGreaterThanOrEqual(previousEnd);
+    expect(currentEnd - previousEnd).toBeLessThanOrEqual(1);
+    previousEnd = currentEnd;
+  }
+  expect(previousEnd).toBeGreaterThan(initialEnd);
+});
+
+test("risk timeline stops extending after a failed poll and an SSE disconnect", async ({ page, context }) => {
+  await page.clock.install();
+  let fail = false;
+  await context.route("**/api/analysis/calls/live-analysis", (route) => fail
+    ? route.fulfill({ status: 503, json: {} })
+    : route.fulfill({ json: { current_score: 24, analyzed_to: 1 } }));
+  await join(page, "나");
+  await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
+  const timeline = page.getByTestId("risk-timeline");
+  const point = page.getByTestId("risk-chart-point");
+  await expect(point).toHaveAttribute("data-score", "24");
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  fail = true;
+  await page.clock.runFor(1500);
+  await expect(timeline).toContainText("수신 시각");
+  const stoppedX = await point.getAttribute("cx");
+  await page.clock.runFor(500);
+  await expect(point).toHaveAttribute("cx", stoppedX!);
+  fail = false;
+  await page.clock.runFor(1500);
+  await expect(timeline).toContainText("최근 점수 유지");
+  await expect(page.getByTestId("risk-chart-segment")).toHaveCount(2);
+  await page.evaluate(() => (window as any).__testAnalysisEvents.onerror());
+  await expect(timeline).toContainText("수신 시각");
+  const disconnectedX = await point.getAttribute("cx");
+  await page.clock.runFor(500);
+  await expect(point).toHaveAttribute("cx", disconnectedX!);
+});
 
 test("unified header switches screens without replacing the call, camera, audio or analysis session", async ({ page, context }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
