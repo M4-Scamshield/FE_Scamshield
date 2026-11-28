@@ -1,0 +1,28 @@
+.mini-call { position: absolute; z-index: 4; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #48525c; border-radius: 12px; background: #242a32; color: #edf2f5; box-shadow: 0 8px 28px #0006; }
+.mini-call[hidden] { display: none; }
+.mini-call:not([hidden]) { animation: mini-call-enter .2s cubic-bezier(.22, 1, .36, 1); }
+@keyframes mini-call-enter { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+.mini-call[data-speaking="true"] { border-color: #00ed88; }
+.mini-call[data-risk="danger"] { border-color: #ff7b72; }
+.mini-call[data-dragging] { user-select: none; }
+.mini-call-header { flex: none; height: 38px; display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 8px; background: #20262e; }
+.mini-call-move { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 3px; border-radius: 4px; background: transparent; color: #bdcbd4; cursor: grab; touch-action: none; font-size: .75rem; }
+.mini-call-move > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-call[data-dragging] .mini-call-move { cursor: grabbing; }
+.mini-call-control { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 6px; border-radius: 5px; background: transparent; color: #cad6df; }
+.mini-call-control svg { width: 18px; height: 18px; }
+.mini-call-control:hover { background: #35414c; color: #fff; }
+.mini-call button:focus-visible { outline: 2px solid #83cbaa; outline-offset: -2px; }
+.mini-call-surface { position: relative; flex: 1; min-height: 0; width: 100%; padding: 0; border: 0; border-radius: 0; display: grid; place-items: center; background: linear-gradient(135deg, #334250, #272d3e); cursor: pointer; }
+.mini-call-surface:hover { filter: brightness(1.08); }
+.mini-call-surface:focus-visible { outline-offset: -3px; }
+.mini-call-surface[hidden] { display: none; }
+.mini-call-avatar { display: grid; place-items: center; width: clamp(40px, 6vw, 62px); aspect-ratio: 1; margin-bottom: 12px; border-radius: 50%; background: #546a81; color: #f4f7fc; font-size: 1.5rem; }
+.mini-call-caption { position: absolute; inset: auto 0 0; min-height: 35px; display: flex; align-items: end; justify-content: space-between; gap: 6px; padding: 14px 8px 7px; background: linear-gradient(transparent, #0009); }
+.mini-call-name { display: flex; align-items: center; gap: 4px; min-width: 0; color: #fff; font-size: .75rem; }
+.mini-call-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-call-name svg { flex: none; width: 14px; height: 14px; }
+.mini-call-danger { flex: none; padding: 2px 4px; border-radius: 3px; background: #7b2029; color: #fff0ed; font-size: .625rem; }
+@media (prefers-reduced-motion: reduce) {
+  .mini-call:not([hidden]) { animation: none; }
+}

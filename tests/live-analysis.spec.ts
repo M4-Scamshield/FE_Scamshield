@@ -106,9 +106,12 @@ test("risk timeline grows its time axis continuously across ten seconds", async 
 test("risk timeline stops extending after a failed poll and an SSE disconnect", async ({ page, context }) => {
   await page.clock.install();
   let fail = false;
-  await context.route("**/api/analysis/calls/live-analysis", (route) => fail
-    ? route.fulfill({ status: 503, json: {} })
-    : route.fulfill({ json: { current_score: 24, analyzed_to: 1 } }));
+  let hold = false;
+  await context.route("**/api/analysis/calls/live-analysis", (route) => {
+    if (hold) return;
+    return fail ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { current_score: 24, analyzed_to: 1 } });
+  });
   await join(page, "나");
   await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
   const timeline = page.getByTestId("risk-timeline");
@@ -125,6 +128,8 @@ test("risk timeline stops extending after a failed poll and an SSE disconnect", 
   await page.clock.runFor(1500);
   await expect(timeline).toContainText("최근 점수 유지");
   await expect(page.getByTestId("risk-chart-segment")).toHaveCount(2);
+  // 새로 수신한 점수의 이동과 표시용 시간 진행을 구분하기 위해 이후 응답은 보류한다.
+  hold = true;
   await page.evaluate(() => (window as any).__testAnalysisEvents.onerror());
   await expect(timeline).toContainText("수신 시각");
   const disconnectedX = await point.getAttribute("cx");
@@ -171,6 +176,7 @@ test("unified header switches screens without replacing the call, camera, audio 
   await expect(page.locator("#analysis-findings")).toContainText("현재까지 감지된 위험이 없습니다.");
   await expect(page.getByRole("heading", { name: "실시간 통화 내용", exact: true })).toBeVisible();
   await expect(page.locator("#line-1 .transcript-avatar")).toHaveText("상");
+  await expect(page.locator(".live-analysis-details")).toHaveCSS("transform", "none");
   const ai = await page.locator("#analysis-findings").boundingBox();
   const stt = await page.getByTestId("transcript").boundingBox();
   expect(ai!.x + ai!.width).toBeLessThan(stt!.x);
