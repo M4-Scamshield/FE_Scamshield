@@ -47,7 +47,7 @@ function watchState(analysis: ReturnType<typeof useAnalysis>): { state: WatchSta
   const { status, tracks, streamDown, alert } = analysis;
   if (status !== "on" && status !== "starting") return { state: "off", degraded: false };
   const states = Object.values(tracks);
-  const degraded = streamDown || states.some((s) => s === "retrying" || s === "stopped" || s === "rejected");
+  const degraded = streamDown || analysis.stateDown || states.some((s) => s === "retrying" || s === "stopped" || s === "rejected");
   if (alert) return { state: alert.level, degraded };
   if (degraded) return { state: "degraded", degraded };
   return { state: states.includes("open") ? "listening" : "starting", degraded };
@@ -101,8 +101,8 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
     "--gallery-rows": Math.max(1, Math.ceil(participantCount / galleryColumns)),
   } as CSSProperties;
   const analysis = useAnalysis(call.micStream, joined);
-  const hasAnalysisResult = !!analysis.alert || !!analysis.action || (analysis.status === "on" && analysis.judged.action === "OBSERVE" && !!analysis.judged.reason);
-  const analysisResultKey = hasAnalysisResult ? JSON.stringify([analysis.alert?.eventSeq, analysis.action?.eventSeq, analysis.judged.reason]) : null;
+  const hasAnalysisResult = !!analysis.alert || !!analysis.action || !!analysis.progress.current || (analysis.status === "on" && analysis.judged.action === "OBSERVE" && !!analysis.judged.reason);
+  const analysisResultKey = hasAnalysisResult ? JSON.stringify([analysis.alert?.eventSeq, analysis.action?.eventSeq, analysis.judged.reason, analysis.progress.current?.eventSeq]) : null;
   const analysisUnread = analysisResultKey !== null && analysisResultKey !== seenAnalysis && !(analysisOpen && analysisView === "findings");
   useEffect(() => {
     if (!analysisResultKey || (analysisOpen && analysisView === "findings")) setSeenAnalysis(analysisResultKey);
@@ -292,8 +292,9 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
                   hidden={analysisView !== "findings"}
                   selfId={joined?.self.id} selectedSpeaker={transcriptSpeaker} onSelectFilter={setTranscriptSpeaker}
                   active={analysis.status === "on"} lines={analysis.lines} names={names.current} colors={colors.current}
-                  evidence={[...warningEvidence, ...analysis.warnings.flatMap((w) => w.evidenceSeqs ?? [])]}
-                  analyzedTo={analysis.judged.analyzedTo} liveTracks={liveTracks} onSelectSpeaker={highlightSpeaker}
+                  evidence={[...warningEvidence, ...analysis.warnings.flatMap((w) => [...(w.evidenceSeqs ?? []), ...(w.findings ?? []).flatMap((f) => f.evidenceSeqs)])]}
+                  context={analysis.warnings.flatMap((w) => [...(w.contextSeqs ?? []), ...(w.findings ?? []).flatMap((f) => f.contextSeqs ?? [])])}
+                  progress={analysis.progress} liveTracks={liveTracks} onSelectSpeaker={highlightSpeaker}
                 />}
               />
             </div>

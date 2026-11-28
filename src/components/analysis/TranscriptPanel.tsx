@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { TranscriptLine } from "../../hooks/analysis/useAnalysis";
+import { statusForSeq, type AnalysisProgressState } from "../../hooks/analysis/analysisState";
 
 /**
  * 통화 전사. 분석 서버가 받은 순서대로 화자 이름과 함께 쌓는다.
@@ -15,7 +16,8 @@ export function TranscriptPanel({
   names,
   colors,
   evidence,
-  analyzedTo,
+  progress,
+  context,
   liveTracks,
   onSelectSpeaker,
 }: {
@@ -28,7 +30,8 @@ export function TranscriptPanel({
   names: Map<string, string>;
   colors: Map<string, number>;
   evidence: number[];
-  analyzedTo: number;
+  progress: AnalysisProgressState;
+  context: number[];
   liveTracks: Set<string>;
   onSelectSpeaker: (trackId: string) => void;
 }) {
@@ -70,6 +73,7 @@ export function TranscriptPanel({
       ) : (
         <ol ref={boxRef} className="transcript-lines" onScroll={onScroll} aria-live="polite" aria-label={activeSpeaker === null ? "대화 기록" : `${names.get(activeSpeaker) ?? "참가자"} 대화 기록`} tabIndex={0}>
           {visibleLines.map((l) => {
+            const state = statusForSeq(progress, l.seq);
             const selectable = hot.has(l.seq) && l.kind === "SPEECH" && liveTracks.has(l.trackId);
             const warning = hot.has(l.seq);
             const speaker = names.get(l.trackId) ?? "참가자";
@@ -78,8 +82,10 @@ export function TranscriptPanel({
               <span className="transcript-utterance">
               <span className="speaker">
                 <span className="speaker-name">{speaker}</span>
-                <span className="judged" data-done={l.seq <= analyzedTo || undefined} data-warning={warning || undefined}>
-                  {warning ? <><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m8 2 6 11H2L8 2Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M8 6v3M8 11v.1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>위험 신호</> : l.seq <= analyzedTo ? "AI 확인" : "AI 분석 중…"}
+                {warning && <span className="judged" data-warning>위험 신호</span>}
+                {!warning && context.includes(l.seq) && <span className="judged">보조 맥락</span>}
+                <span className="judged" data-done={state === "completed" || undefined} data-status={state ?? "waiting"}>
+                  {state === "failed" ? "분석 실패" : state === "completed" ? "AI 확인" : state === "analyzing" ? "AI 분석 중…" : "분석 대기 중"}
                 </span>
               </span>
               <span className="text">{l.text}</span>
@@ -92,6 +98,8 @@ export function TranscriptPanel({
                 data-speaker={l.kind === "INPUT" ? "input" : l.trackId === selfId ? "me" : "peer"}
                 data-color={l.kind === "INPUT" ? undefined : colors.get(l.trackId)}
                 data-evidence={hot.has(l.seq) || undefined}
+                data-context={!hot.has(l.seq) && context.includes(l.seq) || undefined}
+                data-analysis-status={state ?? "waiting"}
                 data-interactive={selectable || undefined}
               >
                 {selectable ? <button

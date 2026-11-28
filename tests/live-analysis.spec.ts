@@ -1,6 +1,10 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { setup, join } from "./helpers/call";
 
+const completedResult = (score: number) => ({ eventSeq: 1, callId: "live-analysis", jobId: 1, attempt: 1,
+  stateVersion: 0, coveredFrom: 1, coveredTo: 1, analysis_status: "completed", score, action: "OBSERVE",
+  failures: [], successfulSeqs: [1], failedSeqs: [], analyzedTo: 1, adoptedCurrent: true, stateApplied: true });
+
 test.beforeEach(async ({ context }) => {
   await setup(context);
   await context.route("**/api/analysis/calls", (route) => route.fulfill({ json: {
@@ -8,6 +12,7 @@ test.beforeEach(async ({ context }) => {
   } }));
   await context.route("**/api/analysis/calls/live-analysis", (route) => route.fulfill({ json: {
     current_score: 24, analyzed_to: 0, action: "OBSERVE",
+    last_event_seq: 1, analysis_result: completedResult(24),
   } }));
   await context.routeWebSocket(/\/ws\/audio\?/, (socket) => socket.onMessage(() => {}));
   await context.addInitScript(() => {
@@ -258,7 +263,10 @@ test("risk and result screens fit the viewport without a page or stage scrollbar
 
 test("protection switch stops and restarts analysis while capture remains live", async ({ page, context }) => {
   let score: number | null = null;
-  await context.route("**/api/analysis/calls/live-analysis", (route) => route.fulfill({ json: { current_score: score, analyzed_to: 0 } }));
+  await context.route("**/api/analysis/calls/live-analysis", (route) => route.fulfill({ json: {
+    current_score: score, analyzed_to: 0, last_event_seq: score === null ? 0 : 1,
+    analysis_result: score === null ? null : completedResult(score),
+  } }));
   await join(page, "나");
   await page.getByRole("button", { name: "카메라 켜기", exact: true }).click();
   await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
