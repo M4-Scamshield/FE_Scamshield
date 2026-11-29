@@ -11,6 +11,44 @@ export interface AnalysisCall {
 
 export type InputType = "LINK" | "TEXT";
 
+export interface AnalysisChatInput {
+  messageId: string;
+  senderId: string;
+  text: string;
+}
+
+/** 전체채팅의 분석용 복사본. 재시도해도 WebRTC 메시지 ID를 그대로 사용한다. */
+export async function sendAnalysisChat(call: AnalysisCall, message: AnalysisChatInput, signal?: AbortSignal): Promise<"accepted" | "ignored"> {
+  const res = await fetch(`/api/analysis/calls/${encodeURIComponent(call.callId)}/chats`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${call.token}` },
+    body: JSON.stringify(message),
+    signal,
+  });
+  if (res.status === 204) return "ignored";
+  if (res.status !== 202) throw new Error(`URL 검사 요청 실패 (HTTP ${res.status})`);
+  return "accepted";
+}
+
+export interface ChatReceivedEvent {
+  eventSeq: number;
+  callId?: string;
+  seq: number;
+  trackId: string;
+  messageId: string;
+}
+
+export interface UrlAnalysis {
+  messageId: string;
+  senderId: string;
+  seq: number;
+  url: string;
+  /** 현재 BE 계약은 risky | unknown | error. 미지원 판정은 확인 불가로 처리한다. */
+  judgment: string;
+  reason: string;
+  tool: { status: string; detail: string; is_mock: boolean };
+}
+
 /** room = 시그널링 서버가 준 통화 id. 방이 열릴 때마다 새로 발급돼서 방 이름 재사용과 섞이지 않는다 */
 export async function createAnalysisCall(room: string): Promise<AnalysisCall> {
   const res = await fetch("/api/analysis/calls", {
@@ -100,6 +138,8 @@ export interface AnalysisFinding {
 }
 
 export interface AnalysisResultEvent extends AnalysisJobEvent {
+  call_analyzed?: boolean;
+  url_analyses?: UrlAnalysis[];
   analysis_status: "completed" | "failed";
   status: string | null;
   score: number | null;

@@ -12,6 +12,8 @@ import { EMPTY_PROGRESS, isResult, receiveAnalysis, type JobEvent } from "./anal
 import { PcmUploader, type UploaderState } from "../../services/analysis/PcmUploader";
 import type { JoinedInfo } from "../../services/webrtc/MeshClient";
 import type { AnalysisState } from "../../api/analysis/analysisApi";
+import type { ChatMessage } from "../../types/chat";
+import { useChatUrlAnalysis } from "./useChatUrlAnalysis";
 
 /** 가장 최근에 서버가 채택한 위험 판단. 작업 진행 상태와 별도로 보관한다. */
 export interface Judged {
@@ -94,7 +96,7 @@ export type AnalysisStatus = "off" | "starting" | "on" | "error";
  * 각 브라우저는 자기 마이크만 trackId = 내 참가자 id 로 올린다 → STT 채널 수 = 참가자 수.
  * 결과(전사·경고·안내)는 같은 callId 의 SSE 로 모두가 똑같이 받는다.
  */
-export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | null) {
+export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | null, messages: ChatMessage[]) {
   const [status, setStatus] = useState<AnalysisStatus>("off");
   const [error, setError] = useState<string | null>(null);
   const [alert, setAlert] = useState<AnalysisAlert | null>(null);
@@ -126,6 +128,8 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
   const uploadersRef = useRef(new Map<string, PcmUploader>());
   const lastSeqRef = useRef(0);
   const seenEventsRef = useRef(new Set<number>());
+  const { checks: chatChecks, retry: retryChatCheck, receiveChat, receiveResult: receiveChatResult, reset: resetChat } =
+    useChatUrlAnalysis(messages, joined?.self.id, status, callRef, progress, streamDown || stateDown);
 
   const recordRisk = useCallback((score: number | null | undefined, receivedAt = Date.now()) => {
     if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 100 || riskStartRef.current === null) return;
@@ -153,12 +157,13 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
     if (next === progressRef.current) return;
     progressRef.current = next;
     setProgress(next);
-    if (isResult(event) && event.adoptedCurrent && next.current?.jobId === event.jobId && event.eventSeq > judgedEventRef.current) {
+    if (isResult(event)) receiveChatResult(event);
+    if (isResult(event) && event.call_analyzed !== false && event.adoptedCurrent && next.current?.jobId === event.jobId && event.eventSeq > judgedEventRef.current) {
       judgedEventRef.current = event.eventSeq;
       setJudged({ analyzedTo: event.analyzedTo, score: event.score, action: event.action, reason: event.reason ?? null });
       recordRisk(warningScoreRef.current ?? event.score);
     }
-  }, [recordRisk]);
+  }, [recordRisk, receiveChatResult]);
 
   const onTrackState = useCallback((trackId: string, state: UploaderState, detail?: string) => {
     setTracks((prev) => ({ ...prev, [trackId]: state }));
@@ -187,6 +192,7 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
     uploadersRef.current.forEach((u) => u.stop());
     uploadersRef.current.clear();
     callRef.current = null;
+    resetChat();
     lastSeqRef.current = 0;
     seenEventsRef.current.clear();
     judgedEventRef.current = 0;
@@ -209,7 +215,7 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
     setWarnings([]);
     setAction(null);
     setStatus("off");
-  }, []);
+  }, [resetChat]);
 
   const enable = useCallback(async () => {
     if (callRef.current || startingRef.current || !micStream || !joined) return;
@@ -239,6 +245,10 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
       source.addEventListener("utterance", (e) => {
         const d = fresh(e as MessageEvent);
         if (d) setLines((prev) => [...prev.filter((line) => line.seq !== d.seq), d].sort((a, b) => a.seq - b.seq));
+      });
+      source.addEventListener("chat_received", (e) => {
+        const data = fresh(e as MessageEvent);
+        if (data) receiveChat(data);
       });
       const receiveWarning = (e: Event) => {
         const d = fresh(e as MessageEvent);
@@ -283,7 +293,7 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
       setStatus("error");
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [micStream, joined, startUpload, disable, recordRisk, receiveJob]);
+  }, [micStream, joined, startUpload, disable, recordRisk, receiveJob, receiveChat]);
 
   // 방에 들어와 마이크가 준비되면 통화마다 한 번 자동으로 켠다.
   // 그 뒤 사용자가 토글로 끄면 꺼진 채로 둔다 (다시 켜는 건 토글). 실패해도 자동으로 다시 시도하지 않는다
@@ -358,5 +368,5 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
     [action],
   );
 
-  return { status, error, alert, warnings, action, tracks, lines, streamDown, stateDown, progress, judged, riskHistory, riskLive, enable, disable, reply };
+  return { status, error, alert, warnings, action, tracks, lines, streamDown, stateDown, progress, judged, riskHistory, riskLive, chatChecks, retryChatCheck, enable, disable, reply };
 }
