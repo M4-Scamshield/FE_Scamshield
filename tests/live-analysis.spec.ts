@@ -237,6 +237,35 @@ test("warning keeps focus and opens the risk view through its result button", as
   await expect(banner).toHaveCount(0);
 });
 
+test("AI warning gauge follows the score and fits desktop and mobile screens", async ({ page }) => {
+  await join(page, "나");
+  await page.getByRole("tab", { name: "AI 분석", exact: true }).click();
+  const meter = page.getByRole("meter", { name: "AI 분석 위험도" });
+  const fill = page.locator(".analysis-risk-meter-fill");
+  for (const [index, score] of [0, 45, 100].entries()) {
+    await publish(page, "warning", { eventSeq: index + 2, level: "SUSPECT", score, evidenceSeqs: [] });
+    await expect(meter).toHaveAttribute("aria-valuenow", String(score));
+    await expect(fill).toHaveCSS("transform", `matrix(${score / 100}, 0, 0, 1, 0, 0)`);
+  }
+  await expect(fill).toHaveCSS("background-color", "rgb(239, 189, 112)");
+  await publish(page, "warning", { eventSeq: 5, level: "WARN", score: 45, evidenceSeqs: [], reason: "계좌 이체를 요구하고 있어요." });
+  await page.getByTestId("call-risk-banner").getByRole("button", { name: "위험 알림 닫기" }).click();
+  await expect(fill).toHaveCSS("background-color", "rgb(255, 150, 135)");
+  await expect(fill).toHaveCSS("transform", "matrix(0.45, 0, 0, 1, 0, 0)");
+  const warning = page.getByTestId("analysis-alert");
+  await expect(warning).toContainText("사기 위험이 높아요");
+  await expect(warning).toContainText("45 / 100");
+  await expect(page.getByTestId("analysis-progress")).not.toContainText("발화");
+  for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
+    await page.setViewportSize({ width, height });
+    await expect(meter).toBeInViewport({ ratio: 1 });
+    expect(await warning.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await warning.screenshot({ path: `test-results/analysis-warning-gauge-${width}.png`, animations: "disabled" });
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(fill).toHaveCSS("transition-duration", "0s");
+});
+
 test("risk and result screens fit the viewport without a page or stage scrollbar", async ({ page }) => {
   await join(page, "나");
   await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
@@ -303,10 +332,14 @@ test("protection switch stops and restarts analysis while capture remains live",
   await expect(page.getByRole("button", { name: "카메라 끄기", exact: true })).toBeVisible();
 });
 
-test("verdict ring rotates and wave amplitude changes while text stays still", async ({ page }) => {
+test("verdict ring follows the risk score while wave amplitude changes and text stays still", async ({ page }) => {
   await join(page, "나");
   await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
-  for (const selector of [".verdict-ring-fill", ".verdict-wave path"]) {
+  const ring = page.locator(".verdict-ring-fill");
+  await expect(ring).toHaveCSS("animation-name", "none");
+  await expect(ring).toHaveCSS("stroke-dashoffset", "76px");
+  await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText("24 / 100");
+  for (const selector of [".verdict-wave path"]) {
     expect(await page.locator(selector).first().evaluate((element) => {
       const animation = element.getAnimations()[0];
       animation.pause();
@@ -322,5 +355,12 @@ test("verdict ring rotates and wave amplitude changes while text stays still", a
   await expect(page.locator(".verdict-copy")).not.toContainText("현재 통화는");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator(".verdict-ring-fill")).toHaveCSS("animation-name", "none");
+  await expect(ring).toHaveCSS("transition-duration", "0s");
   await expect(page.locator(".verdict-wave path").first()).toHaveCSS("animation-name", "none");
+  for (const [index, score] of [0, 45, 100].entries()) {
+    await publish(page, "warning", { eventSeq: index + 2, level: "WARN", score, evidenceSeqs: [] });
+    await expect(ring).toHaveCSS("stroke-dashoffset", `${100 - score}px`);
+    await expect(ring).toHaveCSS("opacity", score === 0 ? "0" : "1");
+    await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText(`${score} / 100`);
+  }
 });
