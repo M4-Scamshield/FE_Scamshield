@@ -93,7 +93,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
   useEffect(() => {
     if (soundMenuTarget && !soundMenuIsMe && !soundMenuPeer) closeSoundMenu();
   }, [soundMenuTarget, soundMenuIsMe, soundMenuPeer, closeSoundMenu]);
-  const maxPeople = joined?.maxParticipants ?? 4;
+  const maxPeople = joined?.maxParticipants ?? 5;
   const participantCount = (joined ? 1 : 0) + peers.length;
   const galleryColumns = Math.min(2, Math.max(1, participantCount));
   const galleryStyle = {

@@ -32,7 +32,7 @@ export function Lobby({ call, defaults }: { call: ReturnType<typeof useCall>; de
       <p className="sub">함께할 사람과 같은 방 이름을 입력하세요.</p>
       <label htmlFor="name">내 이름</label>
       <input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="참가자" autoComplete="off" maxLength={20} />
-      <label htmlFor="room">방 이름 <span className="field-note">최대 4명</span></label>
+      <label htmlFor="room">방 이름 <span className="field-note">최대 5명</span></label>
       <input id="room" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="M4" autoComplete="off" maxLength={64} />
       <button className="primary" type="submit">
         통화 시작

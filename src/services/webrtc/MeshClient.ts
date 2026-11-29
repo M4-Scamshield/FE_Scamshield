@@ -83,7 +83,7 @@ interface Peer {
 }
 
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
-const FALLBACK_MAX = 4;
+const FALLBACK_MAX = 5;
 
 export class MeshClient {
   private ws: WebSocket | null = null;
