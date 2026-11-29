@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChatIcon, CloseIcon } from "../common/icons";
 import { CHAT_MAX_LENGTH } from "../../types/chat";
 import { useChatWindow } from "../../hooks/call/useChatWindow";
 import type { useChatConversations } from "../../hooks/call/useChatConversations";
+import { CHAT_URL_LABELS, chatMessageKey, type ChatUrlCheck } from "../../hooks/analysis/chatUrlState";
 import "./ChatPanel.css";
 
 interface ChatPanelProps {
@@ -12,11 +13,13 @@ interface ChatPanelProps {
   ready: boolean;
   onSend: (text: string, recipientId?: string) => void;
   onClose: () => void;
+  checks: Map<string, ChatUrlCheck>;
+  onRetryCheck: (senderId: string, messageId: string) => void;
 }
 
 const clock = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit" });
 
-export function ChatPanel({ open, chat, selfId, ready, onSend, onClose }: ChatPanelProps) {
+export function ChatPanel({ open, chat, selfId, ready, onSend, onClose, checks, onRetryCheck }: ChatPanelProps) {
   const { conversationId, setConversationId, conversations, recipient, messages, draft, setDraft, unreadCounts, unreadCount } = chat;
   const [error, setError] = useState<string | null>(null);
   const [newMessages, setNewMessages] = useState(false);
@@ -55,6 +58,10 @@ export function ChatPanel({ open, chat, selfId, ready, onSend, onClose }: ChatPa
     if (atBottom.current || latestMessage?.senderId === selfId) scrollToLatest();
     else setNewMessages(true);
   }, [latestMessage, open, selfId]);
+
+  useEffect(() => {
+    if (open && atBottom.current) scrollToLatest();
+  }, [checks, open]);
 
   const send = () => {
     if (!draft.trim()) return;
@@ -114,11 +121,15 @@ export function ChatPanel({ open, chat, selfId, ready, onSend, onClose }: ChatPa
             }}>
             {messages.length === 0 && <div className="chat-empty"><ChatIcon /><p>메시지로 대화를 나눠보세요</p></div>}
             {messages.map((message) => (
-              <article key={`${message.senderId}-${message.id}`} className="chat-message" data-self={message.senderId === selfId} data-private={message.recipientId !== undefined || undefined}>
+              <article key={`${message.senderId}-${message.id}`} className="chat-message" data-message-id={message.id} data-sender-id={message.senderId} data-self={message.senderId === selfId} data-private={message.recipientId !== undefined || undefined}>
                 <div className="chat-message-meta"><strong>{message.senderName}{message.senderId === selfId ? " (나)" : ""}</strong>
                   <span className="chat-audience">{message.recipientId !== undefined ? (message.senderId === selfId ? `${message.recipientName ?? "참가자"}에게` : "나에게") : "전체"}</span>
                   <time dateTime={new Date(message.receivedAt).toISOString()}>{clock.format(message.receivedAt)}</time></div>
                 <p>{message.text}</p>
+                {checks.has(chatMessageKey(message.senderId, message.id)) && <ChatUrlBadge
+                  check={checks.get(chatMessageKey(message.senderId, message.id))!}
+                  onToggleNotice={() => { if (atBottom.current) requestAnimationFrame(scrollToLatest); }}
+                  onRetry={() => onRetryCheck(message.senderId, message.id)} />}
               </article>
             ))}
           </div>
@@ -143,4 +154,21 @@ export function ChatPanel({ open, chat, selfId, ready, onSend, onClose }: ChatPa
       </section>
     </div>
   );
+}
+
+function ChatUrlBadge({ check, onRetry, onToggleNotice }: { check: ChatUrlCheck; onRetry: () => void; onToggleNotice: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const noticeId = useId();
+  useEffect(() => setExpanded(false), [check.status]);
+  const notice = check.status === "safe"
+    ? "안전 표시는 사이트의 안전을 보장하지 않아요. 로그인 정보·인증번호 입력이나 파일 다운로드 전에는 주소를 다시 확인해 주세요."
+    : check.status === "danger" ? "위험이 감지된 링크예요. 접속하거나 개인정보를 입력하지 마세요." : check.reason;
+  const label = CHAT_URL_LABELS[check.status];
+  return <div className="chat-url-check" data-status={check.status}>
+    {check.status === "checking" ? <span className="chat-url-badge" role="status">{label}</span>
+      : <button type="button" className="chat-url-badge" aria-label={`URL 검사: ${CHAT_URL_LABELS[check.status]}`}
+        aria-expanded={expanded} aria-controls={noticeId} onClick={() => { setExpanded((value) => !value); onToggleNotice(); }}>{label}</button>}
+    {check.retryable && <button type="button" className="chat-url-retry" onClick={onRetry}>다시 검사</button>}
+    <span id={noticeId} className="chat-url-notice" role="status" hidden={!expanded}>{notice}</span>
+  </div>;
 }

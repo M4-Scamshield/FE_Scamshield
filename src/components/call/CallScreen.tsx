@@ -100,7 +100,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
     "--gallery-columns": galleryColumns,
     "--gallery-rows": Math.max(1, Math.ceil(participantCount / galleryColumns)),
   } as CSSProperties;
-  const analysis = useAnalysis(call.micStream, joined);
+  const analysis = useAnalysis(call.micStream, joined, call.messages);
   const hasAnalysisResult = !!analysis.alert || !!analysis.action || !!analysis.progress.current || (analysis.status === "on" && analysis.judged.action === "OBSERVE" && !!analysis.judged.reason);
   const analysisResultKey = hasAnalysisResult ? JSON.stringify([analysis.alert?.eventSeq, analysis.action?.eventSeq, analysis.judged.reason, analysis.progress.current?.eventSeq]) : null;
   const analysisUnread = analysisResultKey !== null && analysisResultKey !== seenAnalysis && !(analysisOpen && analysisView === "findings");
@@ -315,6 +315,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
               viewTabs.current[analysisView === "risk" ? 1 : 2]?.focus({ preventScroll: true });
             }} />
           <ChatPanel open={chatOpen} chat={chat} selfId={joined?.self.id} ready={call.chatReady}
+            checks={analysis.chatChecks} onRetryCheck={analysis.retryChatCheck}
             onSend={call.sendChat} onClose={closeChat} />
         </div>
 
