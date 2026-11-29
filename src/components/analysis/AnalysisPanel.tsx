@@ -37,6 +37,7 @@ export function AnalysisPanel({
   const falsePositive = judged.action === "OBSERVE" && !!judged.reason;
   const score = alert?.score ?? judged.score;
   const measured = on && score !== null;
+  const gaugeScore = measured ? Math.min(100, Math.max(0, score)) : 0;
   const current = analysis.progress.current;
   const currentStatus = current ? jobStatus(current) : null;
   const riskBand = alert?.level === "WARN" ? "danger" : alert || (measured && score >= 40) ? "caution" : measured ? "safe" : "idle";
@@ -76,10 +77,10 @@ export function AnalysisPanel({
               {Array.from({ length: 9 }, (_, i) => <path key={i} d={`M0 60 C70 ${5 + i * 6}, 100 ${5 + i * 6}, 170 60 S270 ${115 - i * 6}, 330 60 S440 ${5 + i * 6}, 500 60 S560 ${90 - i * 3}, 600 60`} />)}
             </svg>
             <div className="verdict-ring">
-              <svg viewBox="0 0 200 200" fill="none" aria-hidden="true"><circle className="verdict-ring-track" cx="100" cy="100" r="90" /><circle className="verdict-ring-fill" cx="100" cy="100" r="90" pathLength="100" /></svg>
+              <svg viewBox="0 0 200 200" fill="none" aria-hidden="true"><circle className="verdict-ring-track" cx="100" cy="100" r="90" /><circle className="verdict-ring-fill" cx="100" cy="100" r="90" pathLength="100" style={{ strokeDashoffset: 100 - gaugeScore, opacity: gaugeScore === 0 ? 0 : undefined }} /></svg>
               <div className="verdict-copy"><ShieldIcon /><strong>{resultText}</strong></div>
             </div>
-            <div className="verdict-stats"><div><span>통화 위험도</span><strong role={measured ? "meter" : undefined} aria-label="통화 위험도" aria-valuemin={measured ? 0 : undefined} aria-valuemax={measured ? 100 : undefined} aria-valuenow={measured ? score : undefined}>{measured ? `${score}점` : on ? "분석 중" : "대기 중"}</strong></div><div><span>감지된 위험 수법</span><strong>{findings.length ? `${findings.length}개` : alert ? "확인 중" : measured ? "0개" : on ? "분석 중" : "대기 중"}</strong></div></div>
+            <div className="verdict-stats"><div><span>통화 위험도</span><strong role={measured ? "meter" : undefined} aria-label="통화 위험도" aria-valuemin={measured ? 0 : undefined} aria-valuemax={measured ? 100 : undefined} aria-valuenow={measured ? score : undefined}>{measured ? <>{score}<small className="verdict-score-max"> / 100</small></> : on ? "분석 중" : "대기 중"}</strong></div><div><span>감지된 위험 수법</span><strong>{findings.length ? `${findings.length}개` : alert ? "확인 중" : measured ? "0개" : on ? "분석 중" : "대기 중"}</strong></div></div>
           </div>
         </section>
         <section className="risk-trend" aria-label="실시간 위험도 추이">

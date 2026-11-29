@@ -303,10 +303,14 @@ test("protection switch stops and restarts analysis while capture remains live",
   await expect(page.getByRole("button", { name: "카메라 끄기", exact: true })).toBeVisible();
 });
 
-test("verdict ring rotates and wave amplitude changes while text stays still", async ({ page }) => {
+test("verdict ring follows the risk score while wave amplitude changes and text stays still", async ({ page }) => {
   await join(page, "나");
   await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
-  for (const selector of [".verdict-ring-fill", ".verdict-wave path"]) {
+  const ring = page.locator(".verdict-ring-fill");
+  await expect(ring).toHaveCSS("animation-name", "none");
+  await expect(ring).toHaveCSS("stroke-dashoffset", "76px");
+  await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText("24 / 100");
+  for (const selector of [".verdict-wave path"]) {
     expect(await page.locator(selector).first().evaluate((element) => {
       const animation = element.getAnimations()[0];
       animation.pause();
@@ -322,5 +326,12 @@ test("verdict ring rotates and wave amplitude changes while text stays still", a
   await expect(page.locator(".verdict-copy")).not.toContainText("현재 통화는");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator(".verdict-ring-fill")).toHaveCSS("animation-name", "none");
+  await expect(ring).toHaveCSS("transition-duration", "0s");
   await expect(page.locator(".verdict-wave path").first()).toHaveCSS("animation-name", "none");
+  for (const [index, score] of [0, 45, 100].entries()) {
+    await publish(page, "warning", { eventSeq: index + 2, level: "WARN", score, evidenceSeqs: [] });
+    await expect(ring).toHaveCSS("stroke-dashoffset", `${100 - score}px`);
+    await expect(ring).toHaveCSS("opacity", score === 0 ? "0" : "1");
+    await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText(`${score} / 100`);
+  }
 });
