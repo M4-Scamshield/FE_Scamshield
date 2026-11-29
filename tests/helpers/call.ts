@@ -27,7 +27,7 @@ export async function setup(context: BrowserContext, microphoneLevel = 0.1) {
     } });
   }, microphoneLevel);
   await context.route("**/api/calls/config", (route) => route.fulfill({ json: {
-    success: true, data: { iceServers: [], maxParticipants: 4 },
+    success: true, data: { iceServers: [], maxParticipants: 5 },
   } }));
 
   let sequence = 0;
