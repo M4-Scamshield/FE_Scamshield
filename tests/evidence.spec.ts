@@ -283,7 +283,7 @@ test("updated warnings stack earlier reasons below the latest one", async ({ pag
   await openResults(page);
   const reason = page.getByTestId("analysis-reason");
   await expect(reason.locator(".why-text")).toHaveText("인증번호를 불러 달라고 요구했어요.");
-  await expect(page.getByTestId("analysis-alert")).toContainText("위험도 95");
+  await expect(page.getByRole("meter", { name: "AI 분석 위험도" })).toHaveAttribute("aria-valuenow", "95");
   await expect(reason.locator(".reason-received")).toContainText("분석 결과");
   const history = page.getByRole("region", { name: "이전 판단 근거", exact: true }).getByTestId("analysis-history-reason");
   await expect(history).toHaveCount(1);

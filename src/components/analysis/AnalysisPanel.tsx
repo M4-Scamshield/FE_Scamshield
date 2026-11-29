@@ -38,6 +38,7 @@ export function AnalysisPanel({
   const score = alert?.score ?? judged.score;
   const measured = on && score !== null;
   const gaugeScore = measured ? Math.min(100, Math.max(0, score)) : 0;
+  const alertScore = Math.min(100, Math.max(0, alert?.score ?? 0));
   const current = analysis.progress.current;
   const currentStatus = current ? jobStatus(current) : null;
   const riskBand = alert?.level === "WARN" ? "danger" : alert || (measured && score >= 40) ? "caution" : measured ? "safe" : "idle";
@@ -62,7 +63,7 @@ export function AnalysisPanel({
   };
   const progressNotice = on && <div className="analysis-progress" data-status={currentStatus ?? "waiting"} data-testid="analysis-progress" role="status">
     <strong>{currentStatus === "failed" ? "분석 실패" : currentStatus === "completed" ? "분석 결과" : currentStatus === "analyzing" ? "분석 중" : "분석 대기 중"}</strong>
-    {current && <span>발화 {current.coveredFrom}–{current.coveredTo}{!isResult(current) && (current.progress.attempt ?? 1) > 1 ? ` · 재시도 ${current.progress.attempt}/4` : ""}</span>}
+    {current && !isResult(current) && (current.progress.attempt ?? 1) > 1 && <span>재시도 {current.progress.attempt}/4</span>}
     {currentStatus === "failed" && <p>현재 구간의 분석을 완료하지 못했어요.{alert ? " 이전 위험 경고는 계속 유지됩니다." : " 위험 여부를 확인할 수 없어요."}</p>}
     {currentStatus === "analyzing" && alert && <p>새 구간을 분석하고 있어요. 이전 위험 경고는 계속 유지됩니다.</p>}
     {disconnected && <p data-testid="analysis-connection">분석 서버 연결 확인 중 · 마지막으로 확인한 상태입니다.</p>}
@@ -110,9 +111,14 @@ export function AnalysisPanel({
         )}
 
         {alert && (
-          <div className="alert" role="alert" data-testid="analysis-alert">
-            <strong>{alert.level === "WARN" ? "사기 위험이 높아요" : "의심스러운 통화예요"}</strong>
-            <span>위험도 {alert.score}</span>
+          <div className="analysis-risk-alert" role="alert" data-testid="analysis-alert">
+            <div className="analysis-risk-heading">
+              <strong>{alert.level === "WARN" ? "사기 위험이 높아요" : "의심스러운 통화예요"}</strong>
+              <span className="analysis-risk-score">{alertScore}<small> / 100</small></span>
+            </div>
+            <div className="analysis-risk-meter" role="meter" aria-label="AI 분석 위험도" aria-valuemin={0} aria-valuemax={100} aria-valuenow={alertScore} aria-valuetext={`100점 만점 중 ${alertScore}점`}>
+              <div className="analysis-risk-meter-fill" style={{ transform: `scaleX(${alertScore / 100})` }} />
+            </div>
           </div>
         )}
 

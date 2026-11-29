@@ -73,7 +73,7 @@ test("keeps risk alongside retries and failure, separates context, and restores 
   await expect(notice).toHaveAttribute("data-status", "analyzing");
   await publish(page, "analysis_progress", progress(6, { progress: { status: "analyzing", attempt: 4, seqs: [1, 2, 3] } }));
   await expect(notice).toContainText("재시도 4/4");
-  await expect(page.getByTestId("analysis-alert")).toContainText("위험도 90");
+  await expect(page.getByRole("meter", { name: "AI 분석 위험도" })).toHaveAttribute("aria-valuenow", "90");
   await expect(page.locator("#line-1")).not.toHaveAttribute("data-evidence");
   await expect(page.locator("#line-2")).not.toHaveAttribute("data-evidence");
   await expect(page.locator("#line-3")).toHaveAttribute("data-evidence", "true");
@@ -94,7 +94,7 @@ test("keeps risk alongside retries and failure, separates context, and restores 
   await expect(notice).toHaveAttribute("data-status", "failed");
   await page.evaluate(() => (window as any).__events.onerror());
   await expect(notice).toContainText("분석 서버 연결 확인 중");
-  await expect(page.getByTestId("analysis-alert")).toContainText("위험도 90");
+  await expect(page.getByRole("meter", { name: "AI 분석 위험도" })).toHaveAttribute("aria-valuenow", "90");
   const next = progress(10, { jobId: 2, stateVersion: 1 });
   await context.route("**/api/analysis/calls/analysis-state", (route) => route.fulfill({ json: {
     last_event_seq: 10, current_score: 90, analysis_progress: next, analysis_result: failed,
@@ -104,7 +104,7 @@ test("keeps risk alongside retries and failure, separates context, and restores 
   await expect(page.getByTestId("analysis-connection")).toHaveCount(0);
   await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
   await expect(page.getByTestId("analysis-verdict")).toContainText("위험이 감지됐어요");
-  await expect(page.getByTestId("analysis-verdict")).toContainText("90점");
+  await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText("90 / 100");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "test-results/analysis-progress-with-risk-mobile.png", animations: "disabled" });
 });
