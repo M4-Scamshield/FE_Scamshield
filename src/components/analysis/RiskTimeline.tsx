@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { RISK_SAMPLE_STALE_MS, type RiskSample } from "../../hooks/analysis/useAnalysis";
 
 export function formatAnalysisTime(elapsedMs: number) {
@@ -6,8 +6,14 @@ export function formatAnalysisTime(elapsedMs: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** 수신 이력은 그대로 두고, 연결 중에는 마지막 점수를 유지하며 시간만 진행한다. */
-export function RiskTimeline({ samples, live = false, visible = true, expanded = false }: { samples: RiskSample[]; live?: boolean; visible?: boolean; expanded?: boolean }) {
+export type TimelineEvent = { key: string; level: "danger" | "caution"; at: number; text: string; tag: string };
+
+/** 수신 이력은 그대로 두고, 연결 중에는 마지막 점수를 유지하며 시간만 진행한다.
+ *  events는 수신 시각의 표본에 표시점으로 찍고, 선택한 표시점의 이벤트를 renderEvents로 표시점 옆 팝업에 그린다. */
+export function RiskTimeline({ samples, live = false, visible = true, expanded = false, events = [], renderEvents }: {
+  samples: RiskSample[]; live?: boolean; visible?: boolean; expanded?: boolean;
+  events?: TimelineEvent[]; renderEvents?: (events: TimelineEvent[]) => ReactNode;
+}) {
   const figureRef = useRef<HTMLElement>(null);
   const latest = samples.at(-1);
   const receivedAt = latest?.receivedAt;
@@ -49,7 +55,9 @@ export function RiskTimeline({ samples, live = false, visible = true, expanded =
     const figure = figureRef.current;
     if (!figure || !expanded) return;
     const observer = new ResizeObserver(() => {
-      const bounds = figure.querySelector("svg")?.getBoundingClientRect();
+      // 탭 전환 애니메이션의 scale이 섞이지 않도록 transform 전 레이아웃 크기를 쓴다.
+      const svg = figure.querySelector("svg");
+      const bounds = svg && { width: svg.clientWidth, height: svg.clientHeight };
       if (bounds?.width && bounds.height) {
         const width = Math.max(200, bounds.width);
         const height = Math.max(60, bounds.height);
@@ -76,6 +84,31 @@ export function RiskTimeline({ samples, live = false, visible = true, expanded =
   const index = selected === null ? samples.length - 1 : Math.min(selected, samples.length - 1);
   const point = samples[index];
   const displayedPoint = point && selected === null ? { ...point, elapsedMs: liveElapsed } : point;
+  // 경고는 수신 시각과 같은 표본을 남기므로, 그 뒤 첫 표본(위험도가 바뀐 지점)에 묶는다.
+  const markers = new Map<number, TimelineEvent[]>();
+  for (const event of events) {
+    const at = samples.findIndex((sample) => sample.receivedAt >= event.at);
+    const i = at < 0 ? samples.length - 1 : at;
+    if (i >= 0) markers.set(i, [...markers.get(i) ?? [], event]);
+  }
+  const activeEvents = selected === null ? null : markers.get(index) ?? null;
+  // 팝업은 표시점 위에 띄우고, 위쪽이 좁으면 아래로, 좌우 끝에서는 안쪽으로 붙인다.
+  const popup = activeEvents && renderEvents && {
+    left: x(samples[index]), top: y(samples[index]),
+    x: x(samples[index]) < LEFT + 180 ? "start" : x(samples[index]) > RIGHT - 180 ? "end" : "center",
+    y: y(samples[index]) - TOP < Math.min(110, (BOTTOM - TOP) / 2) ? "below" : "above",
+  };
+  const pick = (event: PointerEvent<SVGSVGElement>) => {
+    if (!samples.length) return;
+    const matrix = event.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const pointerX = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()).x;
+    let closest = 0;
+    for (let i = 1; i < samples.length; i++) if (Math.abs(x(samples[i]) - pointerX) < Math.abs(x(samples[closest]) - pointerX)) closest = i;
+    // 표시점 근처에서는 가장 가까운 표시점에 붙여 이벤트를 쉽게 고르게 한다.
+    for (const i of markers.keys()) if (Math.abs(x(samples[i]) - pointerX) <= 16 && (!markers.has(closest) || Math.abs(x(samples[i]) - pointerX) < Math.abs(x(samples[closest]) - pointerX))) closest = i;
+    setSelected(closest);
+  };
   const segments: RiskSample[][] = [];
   for (const sample of samples) {
     if (segments.at(-1)?.at(-1)?.segment !== sample.segment) segments.push([]);
@@ -96,17 +129,11 @@ export function RiskTimeline({ samples, live = false, visible = true, expanded =
     tabIndex={samples.length ? 0 : undefined} onKeyDown={keyDown} onBlur={() => setSelected(null)}
     data-testid="risk-timeline" data-samples={samples.length}>
     <div className="risk-timeline-plot">
-      <svg viewBox={expanded ? `0 0 ${plotSize.width} ${plotSize.height}` : "0 0 320 110"} preserveAspectRatio="none" aria-hidden="true" onPointerLeave={() => setSelected(null)}
-        onPointerMove={(event) => {
-          if (!samples.length) return;
-          const matrix = event.currentTarget.getScreenCTM();
-          if (!matrix) return;
-          const pointerX = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()).x;
-          let closest = 0;
-          for (let i = 1; i < samples.length; i++) if (Math.abs(x(samples[i]) - pointerX) < Math.abs(x(samples[closest]) - pointerX)) closest = i;
-          setSelected(closest);
-        }}>
-        {[0, 50, 100].map((score) => {
+      <svg viewBox={expanded ? `0 0 ${plotSize.width} ${plotSize.height}` : "0 0 320 110"} preserveAspectRatio="none" aria-hidden="true" 
+        // 터치는 손을 떼면 leave가 오므로 선택을 유지한다.
+        onPointerLeave={(event) => { if (event.pointerType === "mouse") setSelected(null); }}
+        onPointerMove={pick} onPointerDown={pick}>
+        {(expanded ? [0, 25, 50, 75, 100] : [0, 50, 100]).map((score) => {
           const row = BOTTOM - score / 100 * (BOTTOM - TOP);
           return <g key={score} className="risk-chart-grid"><line x1={LEFT} x2={RIGHT} y1={row} y2={row} /><text x={LEFT - 7} y={row + 3} textAnchor="end">{score}</text></g>;
         })}
@@ -119,11 +146,14 @@ export function RiskTimeline({ samples, live = false, visible = true, expanded =
           </g>;
         })}
         {[start, (start + end) / 2, end].map((time, i) => <text key={i} className="risk-chart-time" x={LEFT + i * (RIGHT - LEFT) / 2} y={expanded ? plotSize.height - 6 : 105} textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"}>{formatAnalysisTime(time)}</text>)}
+        {[...markers].map(([i, marked]) => <circle key={i} className="risk-chart-marker" cx={x(samples[i])} cy={y(samples[i])} r={i === index && selected !== null ? 7 : 5}
+          data-level={marked.some((event) => event.level === "danger") ? "danger" : "caution"} data-testid="risk-chart-marker" />)}
         {displayedPoint && <g>
           <line className="risk-chart-guide" x1={x(displayedPoint)} x2={x(displayedPoint)} y1={TOP} y2={BOTTOM} />
           <circle className="risk-chart-point" cx={x(displayedPoint)} cy={y(displayedPoint)} r="3.5" data-testid="risk-chart-point" data-score={displayedPoint.score} />
         </g>}
       </svg>
+      {popup && <div className="risk-marker-popup" style={{ left: popup.left, top: popup.top }} data-x={popup.x} data-y={popup.y}>{renderEvents!(activeEvents!)}</div>}
       {!samples.length && <p className="risk-chart-empty"><span>분석 결과가 쌓이면 표시돼요</span></p>}
     </div>
     <figcaption id={captionId}><span>{selected === null && live ? "경과 시간 · 최근 점수 유지" : "수신 시각"}</span>{displayedPoint && <span>{formatAnalysisTime(displayedPoint.elapsedMs)} · {displayedPoint.score}점</span>}</figcaption>

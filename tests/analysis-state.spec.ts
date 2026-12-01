@@ -104,7 +104,7 @@ test("keeps risk alongside retries and failure, separates context, and restores 
   await expect(page.getByTestId("analysis-connection")).toHaveCount(0);
   await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
   await expect(page.getByTestId("analysis-verdict")).toContainText("위험이 감지됐어요");
-  await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText("90 / 100");
+  await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText("90%");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "test-results/analysis-progress-with-risk-mobile.png", animations: "disabled" });
 });

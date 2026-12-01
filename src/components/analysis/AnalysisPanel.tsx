@@ -1,12 +1,24 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { AnalysisAlert, TacticFinding, TranscriptLine, useAnalysis } from "../../hooks/analysis/useAnalysis";
-import { ShieldIcon } from "../common/icons";
+import { MicIcon, PeopleIcon, ShieldIcon } from "../common/icons";
 import { EvidenceList } from "./EvidenceList";
-import { RiskTimeline } from "./RiskTimeline";
+import { RiskTimeline, type TimelineEvent } from "./RiskTimeline";
 import "./LiveAnalysis.css";
 import { isResult, jobStatus } from "../../hooks/analysis/analysisState";
 
 const receiptTimeFormat = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" });
+const eventTimeFormat = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** Agent 상태 F1~F6. 화면에는 감지 전에도 모든 수법을 나열한다. */
+const TACTICS = [
+  { code: "F1", name: "자산 넘기기", hint: "송금·이체·현금 전달 요구" },
+  { code: "F2", name: "정보 캐기", hint: "인증번호·계좌·신분 정보 요구" },
+  { code: "F3", name: "통화 밖 이동", hint: "앱 설치·링크 접속·장소 이동 유도" },
+  { code: "F4", name: "공포·미끼", hint: "처벌 위협·시간 압박·고수익 미끼" },
+  { code: "F5", name: "고립·의심 차단", hint: "비밀 유지·주변 확인 차단" },
+  { code: "F6", name: "권위·절차 연출", hint: "수사기관·금융기관 사칭" },
+];
+const EVENT_LABEL: Record<TimelineEvent["level"], string> = { danger: "위험", caution: "주의" };
 
 /** 통화 세션을 유지한 채 표시하는 실시간 분석 화면. */
 /** AI 는 화자를 참가자 id(p1, p2 …)로 본다 → 근거 속 id 를 참가자 이름으로 바꿔 보여 준다 */
@@ -22,6 +34,8 @@ export function AnalysisPanel({
   view,
   visible,
   transcript,
+  callTime,
+  participants,
 }: {
   analysis: ReturnType<typeof useAnalysis>;
   names: Map<string, string>;
@@ -30,6 +44,8 @@ export function AnalysisPanel({
   view: "risk" | "findings";
   visible: boolean;
   transcript: ReactNode;
+  callTime: string | null;
+  participants: { count: number; max: number };
 }) {
   const { status, error, alert, warnings, action, judged, lines, riskHistory, reply } = analysis;
   const on = status === "on" || status === "starting";
@@ -68,25 +84,74 @@ export function AnalysisPanel({
     {currentStatus === "analyzing" && alert && <p>새 구간을 분석하고 있어요. 이전 위험 경고는 계속 유지됩니다.</p>}
     {disconnected && <p data-testid="analysis-connection">분석 서버 연결 확인 중 · 마지막으로 확인한 상태입니다.</p>}
   </div>;
+  // 수법은 처음 감지된 경고 기준으로 남긴다. 40점 수법(돈·정보·이동 요구)은 위험, 나머지는 주의다.
+  const detected = new Map<string, TacticFinding>();
+  const events: TimelineEvent[] = [];
+  for (const w of warnings) {
+    const fresh = (w.findings ?? []).filter((f) => !detected.has(f.code));
+    for (const f of fresh) {
+      detected.set(f.code, f);
+      const said = lines.find((line) => line.seq === f.evidenceSeqs[0])?.text;
+      events.push({ key: `${w.eventSeq}-${f.code}`, level: tacticLevel(f), at: w.receivedAt, text: said ? `“${said}”` : withName(f.reason ?? f.name, names), tag: f.name });
+    }
+    if (!w.findings?.length) events.push({ key: `${w.eventSeq}`, level: w.level === "WARN" ? "danger" : "caution", at: w.receivedAt, text: withName(w.reason || w.message || "위험 정황이 감지됐어요.", names), tag: "위험 감지" });
+  }
+  const speechCount = lines.filter((line) => line.kind === "SPEECH").length;
   const riskSection = (
     <div id="live-analysis-risk" className="risk-section" hidden={view !== "risk"} role="tabpanel" aria-labelledby="live-tab-risk" tabIndex={0}>
       {view === "risk" && progressNotice}
       <div className="risk-summary risk-overview" data-risk={riskBand} data-measured={measured}>
-        <section className="risk-current" aria-label="현재 통화 위험도">
+        <section className="risk-card risk-current" aria-label="현재 통화 위험도">
+          <p className="risk-monitor" data-live={status === "on" && !disconnected}>실시간 모니터링</p>
           <div className="analysis-verdict" data-state={resultState} data-testid="analysis-verdict" role="status">
             <svg className="verdict-wave" viewBox="0 0 600 120" preserveAspectRatio="none" fill="none" aria-hidden="true">
               {Array.from({ length: 9 }, (_, i) => <path key={i} d={`M0 60 C70 ${5 + i * 6}, 100 ${5 + i * 6}, 170 60 S270 ${115 - i * 6}, 330 60 S440 ${5 + i * 6}, 500 60 S560 ${90 - i * 3}, 600 60`} />)}
             </svg>
             <div className="verdict-ring">
               <svg viewBox="0 0 200 200" fill="none" aria-hidden="true"><circle className="verdict-ring-track" cx="100" cy="100" r="90" /><circle className="verdict-ring-fill" cx="100" cy="100" r="90" pathLength="100" style={{ strokeDashoffset: 100 - gaugeScore, opacity: gaugeScore === 0 ? 0 : undefined }} /></svg>
-              <div className="verdict-copy"><ShieldIcon /><strong>{resultText}</strong></div>
+              <div className="verdict-copy">
+                {resultState === "danger" || resultState === "caution" ? <AlertIcon /> : <ShieldIcon />}
+                <span>실시간 위험도</span>
+                <strong className="verdict-score" role={measured ? "meter" : undefined} aria-label="통화 위험도" aria-valuemin={measured ? 0 : undefined} aria-valuemax={measured ? 100 : undefined} aria-valuenow={measured ? score : undefined}>{measured ? <>{score}<small>%</small></> : "--"}</strong>
+              </div>
             </div>
-            <div className="verdict-stats"><div><span>통화 위험도</span><strong role={measured ? "meter" : undefined} aria-label="통화 위험도" aria-valuemin={measured ? 0 : undefined} aria-valuemax={measured ? 100 : undefined} aria-valuenow={measured ? score : undefined}>{measured ? <>{score}<small className="verdict-score-max"> / 100</small></> : on ? "분석 중" : "대기 중"}</strong></div><div><span>감지된 위험 수법</span><strong>{findings.length ? `${findings.length}개` : alert ? "확인 중" : measured ? "0개" : on ? "분석 중" : "대기 중"}</strong></div></div>
+            <strong className="verdict-badge">{resultText}</strong>
           </div>
+          <dl className="risk-stats">
+            <div><MicIcon /><dt>통화 시간</dt><dd>{callTime ?? "--:--"}</dd></div>
+            <div><PeopleIcon /><dt>참가자</dt><dd>{participants.count} / {participants.max}</dd></div>
+            <div><BarsIcon /><dt>분석 발화 수</dt><dd>{speechCount}건</dd></div>
+          </dl>
         </section>
-        <section className="risk-trend" aria-label="실시간 위험도 추이">
-          <h3>실시간 위험도 추이</h3>
-          <RiskTimeline samples={riskHistory} live={status === "on" && analysis.riskLive && !disconnected} visible={visible && view === "risk"} expanded />
+        <section className="risk-card risk-trend" aria-label="실시간 위험도 추이">
+          <div className="risk-card-head">
+            <h3>실시간 위험도 추이</h3>
+            {measured && <span className="risk-now">현재 위험도 {score}%</span>}
+          </div>
+          <RiskTimeline samples={riskHistory} live={status === "on" && analysis.riskLive && !disconnected} visible={visible && view === "risk"} expanded
+            events={events} renderEvents={(marked) => <ol className="risk-events" data-testid="risk-events">
+              {marked.map((event) => <li key={event.key} data-level={event.level}>
+                <time>{eventTimeFormat.format(event.at)}</time>
+                <span className="risk-pill"><TacticStatusIcon level={event.level} />{EVENT_LABEL[event.level]}</span>
+                <p title={event.text}>{event.text}</p>
+                <span className="risk-event-tag">{event.tag}</span>
+              </li>)}
+            </ol>} />
+        </section>
+        <section className="risk-card risk-tactics" aria-label="위험 탐지 항목">
+          <h3>위험 탐지 항목</h3>
+          <ul data-testid="risk-tactics">
+            {TACTICS.map((tactic) => {
+              const finding = detected.get(tactic.code);
+              const level = finding ? tacticLevel(finding) : measured ? "safe" : "idle";
+              return <li key={tactic.code} data-level={level} data-testid={`risk-tactic-${tactic.code}`}>
+                <TacticStatusIcon level={level} />
+                <strong>{tactic.name}</strong>
+                <span className="risk-pill">{level === "danger" ? "탐지" : level === "caution" ? "주의" : level === "safe" ? "미탐지" : "대기"}</span>
+                <p title={finding?.reason ? withName(finding.reason, names) : undefined}>{finding?.reason ? withName(finding.reason, names) : tactic.hint}</p>
+              </li>;
+            })}
+          </ul>
         </section>
       </div>
     </div>
@@ -171,6 +236,26 @@ export function AnalysisPanel({
       </div>
     </section>
   );
+}
+
+function tacticLevel(finding: TacticFinding): "danger" | "caution" {
+  return finding.points >= 40 ? "danger" : "caution";
+}
+
+function AlertIcon() {
+  return <svg className="shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>;
+}
+
+function BarsIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 20v-6M10 20V9M15 20v-9M20 20V4" /></svg>;
+}
+
+/** 위험·주의는 느낌표, 미탐지는 체크, 정보·대기는 점 */
+function TacticStatusIcon({ level }: { level: string }) {
+  return <svg className="risk-status-icon" viewBox="0 0 20 20" aria-hidden="true">
+    <circle cx="10" cy="10" r="9" />
+    {level === "danger" || level === "caution" ? <path d="M10 5.5v5.5M10 14.2v.3" /> : level === "safe" ? <path d="m6 10.2 2.7 2.6L14 7.6" /> : <path d="M10 9v5M10 6.2v.3" />}
+  </svg>;
 }
 
 function ReasonCard({ warning, reason, names, lines, onSelectSpeaker, onRevealTranscript, latest = false }: {

@@ -288,6 +288,7 @@ export function CallScreen({ call }: { call: ReturnType<typeof useCall> }) {
               {watch.degraded && <p className="watch-warn" role="status">분석 연결이 끊겼어요 · 재연결 중</p>}
               <AnalysisPanel analysis={analysis} names={names.current} onSelectSpeaker={(trackId) => highlightSpeaker(trackId, false)} onRevealTranscript={revealTranscript}
                 view={analysisView} visible={analysisOpen}
+                callTime={status === "connected" ? formatTime(seconds) : null} participants={{ count: participantCount, max: maxPeople }}
                 transcript={<TranscriptPanel
                   hidden={analysisView !== "findings"}
                   selfId={joined?.self.id} selectedSpeaker={transcriptSpeaker} onSelectFilter={setTranscriptSpeaker}
