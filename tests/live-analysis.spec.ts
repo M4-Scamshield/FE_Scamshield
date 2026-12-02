@@ -338,7 +338,7 @@ test("verdict ring follows the risk score while wave amplitude changes and text 
   const ring = page.locator(".verdict-ring-fill");
   await expect(ring).toHaveCSS("animation-name", "none");
   await expect(ring).toHaveCSS("stroke-dashoffset", "76px");
-  await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText("24 / 100");
+  await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText("24%");
   for (const selector of [".verdict-wave path"]) {
     expect(await page.locator(selector).first().evaluate((element) => {
       const animation = element.getAnimations()[0];
@@ -361,6 +361,28 @@ test("verdict ring follows the risk score while wave amplitude changes and text 
     await publish(page, "warning", { eventSeq: index + 2, level: "WARN", score, evidenceSeqs: [] });
     await expect(ring).toHaveCSS("stroke-dashoffset", `${100 - score}px`);
     await expect(ring).toHaveCSS("opacity", score === 0 ? "0" : "1");
-    await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText(`${score} / 100`);
+    await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveText(`${score}%`);
   }
+});
+
+test("risk chart marks newly detected tactics and shows their events on hover", async ({ page }) => {
+  await join(page, "나");
+  await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
+  await publish(page, "utterance", { eventSeq: 1, seq: 1, kind: "SPEECH", trackId: "participant-2", text: "안전계좌로 송금하세요." });
+  await publish(page, "warning", { eventSeq: 2, level: "WARN", score: 86, reason: "송금 요구", evidenceSeqs: [1],
+    findings: [{ code: "F1", name: "자산 넘기기", points: 40, reason: "송금 요구", evidenceSeqs: [1] }] });
+  const marker = page.getByTestId("risk-chart-marker");
+  // 점수는 3초 동안 사선으로 오르고, 다 오른 뒤 표시점이 찍힌다.
+  await expect(marker).toHaveCount(0);
+  await expect(page.locator(".risk-chart-line").last()).toHaveAttribute("d", /L/);
+  await expect(marker).toHaveCount(1, { timeout: 6000 });
+  await expect(marker).toHaveAttribute("data-level", "danger");
+  await expect(page.getByTestId("risk-events")).toHaveCount(0);
+  const box = (await marker.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2 + 6, box.y + box.height / 2);
+  const events = page.getByTestId("risk-events");
+  await expect(events).toContainText("“안전계좌로 송금하세요.”");
+  await expect(events).toContainText("자산 넘기기");
+  await page.mouse.move(1, 1);
+  await expect(events).toHaveCount(0);
 });

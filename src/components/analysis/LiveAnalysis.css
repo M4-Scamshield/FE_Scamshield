@@ -39,7 +39,7 @@
 .live-analysis .risk-timeline svg { height: clamp(210px, 29vh, 300px); }
 .live-analysis .risk-chart-grid line { stroke: #303a43; stroke-dasharray: 4 5; }
 .live-analysis .risk-chart-grid text, .live-analysis .risk-chart-time { fill: #a6b4bf; font-size: 14px; }
-.live-analysis .risk-chart-area { fill-opacity: .12; }
+.live-analysis .risk-chart-area { fill-opacity: .18; }
 .live-analysis .risk-chart-line { stroke-width: 2.5; }
 .live-analysis .risk-chart-point { fill: var(--bg); }
 .live-analysis .risk-chart-empty { color: #b3c0ca; font-size: .875rem; }
@@ -148,12 +148,75 @@ main[data-view="call"]:has(.call-layout[data-analysis-open="true"]) { height: 10
 .live-protection-switch:disabled { opacity: .6; cursor: wait; }
 .live-analysis .risk-section, .live-analysis .risk-summary { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .live-analysis .risk-section[hidden] { display: none; }
-.live-analysis .risk-overview { display: grid; grid-template-columns: minmax(0, 35fr) minmax(0, 65fr); gap: 28px; }
-.risk-current { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
-.risk-current > .analysis-verdict { margin: 0; width: 100%; }
-.risk-current .verdict-ring { width: clamp(180px, min(28vw, 35vh), 320px); }
-.risk-trend { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-left: 28px; border-left: 1px solid var(--line); }
-.risk-trend > h3 { flex: none; margin: 0; color: #e0e9ef; font-size: 1.125rem; font-weight: 600; line-height: 1.6; }
+.live-analysis .risk-overview { display: grid; grid-template-columns: minmax(0, 37fr) minmax(0, 63fr); grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-areas: "current trend" "tactics trend"; gap: 16px; padding-top: 16px; }
+.risk-card { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; border: 1px solid #2c333b; border-radius: 16px; background: linear-gradient(180deg, #1c2127, #181c21); }
+.risk-card h3 { flex: none; margin: 0; color: #e8eef2; font-size: 1.0625rem; font-weight: 600; line-height: 1.5; }
+.risk-card-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.risk-trend { grid-area: trend; }
+.risk-tactics { grid-area: tactics; }
+.risk-monitor { flex: none; display: flex; align-items: center; gap: 8px; margin: 0; color: #9aa8b5; font-size: .9375rem; font-weight: 600; }
+.risk-monitor::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #6b7782; }
+.risk-monitor[data-live="true"] { color: #7be0b6; }
+.risk-monitor[data-live="true"]::before { background: #7be0b6; box-shadow: 0 0 0 4px #7be0b62a; }
+.risk-current > .analysis-verdict { flex: 1; min-height: 0; display: grid; place-items: center; margin: 0; padding: 0; container-type: size; }
+/* 링은 카드에 남은 높이에 맞춘다. cq 단위는 사용하는 요소에서 verdict 기준으로 계산된다. */
+.risk-current { grid-area: current; --ring: min(96cqh, 70cqw, 240px); }
+.risk-current .verdict-ring { grid-area: 1 / 1; width: var(--ring); }
+.risk-current .verdict-wave { top: 30%; height: 40%; }
+.risk-current .verdict-copy { inset: 12%; gap: 2px; padding-bottom: calc(var(--ring) * .14); }
+.risk-current .verdict-copy > .shield { width: calc(var(--ring) * .13); height: calc(var(--ring) * .13); margin-bottom: 2px; }
+.risk-current .verdict-copy > span { color: #e2e9ee; font-size: max(.75rem, calc(var(--ring) * .072)); font-weight: 600; }
+.live-analysis .risk-current .verdict-copy > .verdict-score { color: var(--verdict); font-size: calc(var(--ring) * .22); font-weight: 800; line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.verdict-score > small { font-size: .6em; font-weight: 700; }
+.verdict-badge { grid-area: 1 / 1; z-index: 1; max-width: calc(var(--ring) * .78); padding: 3px 12px; border-radius: 20px; background: color-mix(in srgb, var(--verdict) 22%, #1a1e23); color: var(--verdict); font-size: .8125rem; font-weight: 700; line-height: 1.5; text-align: center; word-break: keep-all; transform: translateY(calc(var(--ring) * .25)); }
+.risk-stats { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 10px 4px; border: 1px solid #2c343c; border-radius: 12px; background: #15191d; }
+.risk-stats > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; padding: 0 12px; }
+.risk-stats > div + div { border-left: 1px solid #2c343c; }
+.risk-stats svg { grid-row: span 2; width: 20px; height: 20px; color: #9aa8b5; }
+.risk-stats dt { color: #9aa8b5; font-size: .8125rem; white-space: nowrap; }
+.risk-stats dd { margin: 0; color: #eef3f6; font-size: 1.0625rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.risk-trend .risk-timeline { margin-top: 0; }
+.risk-now { flex: none; padding: 4px 12px; border: 1px solid color-mix(in srgb, var(--risk) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--risk) 16%, #1a1e23); color: var(--risk); font-size: .875rem; font-weight: 700; white-space: nowrap; }
+.risk-tactics ul, ol.risk-events { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0 4px 0 0; list-style: none; overflow-y: auto; scrollbar-color: #52616d transparent; }
+.risk-tactics li { --level: #8c99a5; flex: none; display: grid; grid-template-columns: 20px minmax(0, 7.5em) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: #22272e; }
+.risk-tactics strong { color: #e8eef2; font-size: .9375rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.risk-tactics p { margin: 0; color: #a9b6c1; font-size: .8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.risk-pill { --level: #8c99a5; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 3.6em; padding: 2px 10px; border-radius: 6px; background: color-mix(in srgb, var(--level) 20%, #1a1e23); color: var(--level); font-size: .8125rem; font-weight: 700; white-space: nowrap; }
+:is(.risk-tactics, .risk-events) li[data-level="danger"] { --level: #ff7b6e; }
+:is(.risk-tactics, .risk-events) li[data-level="caution"] { --level: #efbd70; }
+:is(.risk-tactics, .risk-events) li[data-level="safe"] { --level: #7be0b6; }
+:is(.risk-tactics, .risk-events) li[data-level="info"] { --level: #8bb8f0; }
+:is(.risk-tactics, .risk-events) li .risk-pill { --level: inherit; }
+.risk-status-icon { flex: none; width: 20px; height: 20px; }
+.risk-status-icon circle { fill: var(--level); }
+.risk-status-icon path { fill: none; stroke: #15191d; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.risk-pill .risk-status-icon { width: 15px; height: 15px; }
+.risk-events li { --level: #8c99a5; flex: none; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 9px 12px; border: 1px solid #2a3138; border-radius: 10px; background: #1f242a; }
+.risk-events time { color: #a2b0bc; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.risk-events p { margin: 0; color: #e8eef2; font-size: .9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 표시점 팝업. 그래프 좌표(px) 기준으로 놓고 data-x·data-y로 방향을 정한다. */
+.risk-marker-popup { --dx: -50%; --dy: calc(-100% - 14px); position: absolute; z-index: 2; width: max-content; max-width: min(380px, 80%); padding: 8px; border: 1px solid #3a444e; border-radius: 12px; background: #20262cf2; box-shadow: 0 10px 28px #0008; transform: translate(var(--dx), var(--dy)); pointer-events: none; }
+.risk-marker-popup[data-x="start"] { --dx: -16px; }
+.risk-marker-popup[data-x="end"] { --dx: calc(-100% + 16px); }
+.risk-marker-popup[data-y="below"] { --dy: 14px; }
+.risk-marker-popup ol.risk-events { gap: 6px; padding: 0; overflow: visible; }
+.risk-marker-popup .risk-events li { grid-template-columns: auto auto minmax(0, 1fr); gap: 6px 10px; border: 0; background: #181c21; }
+.risk-marker-popup .risk-events li > p { grid-column: 1 / -1; grid-row: 2; white-space: normal; }
+.risk-marker-popup .risk-event-tag { justify-self: end; }
+/* 그래프 svg용 절대 위치 규칙이 팝업 아이콘에 적용되지 않게 한다. */
+.live-analysis .risk-timeline .risk-marker-popup svg { position: static; height: 15px; }
+.live-analysis .risk-chart-marker { fill: #efbd70; stroke: var(--bg); stroke-width: 2; transition: r .12s; }
+.live-analysis .risk-chart-marker[data-level="danger"] { fill: #ff7b6e; }
+@media (prefers-reduced-motion: reduce) { .live-analysis .risk-chart-marker { transition: none; } }
+.risk-event-tag { padding: 2px 10px; border-radius: 6px; background: #2a3037; color: #b9c5ce; font-size: .8125rem; white-space: nowrap; }
+/* 낮은 데스크톱 화면에서는 통화 현황을 링 오른쪽에 세워 링 크기를 확보한다. */
+@media (min-width: 801px) and (max-height: 820px) {
+  .risk-current { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+  .risk-monitor { grid-column: 1 / -1; }
+  .risk-stats { grid-template-columns: none; align-self: center; padding: 4px 0; }
+  .risk-stats > div { padding: 8px 14px; }
+  .risk-stats > div + div { border-left: 0; border-top: 1px solid #2c343c; }
+}
 .analysis-empty { margin: 0; padding-block: 16px; color: var(--muted); font-size: 1rem; line-height: 1.7; }
 .live-analysis .risk-timeline { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 20px; }
 .live-analysis .risk-timeline-plot { flex: 1; min-height: 0; }
@@ -266,15 +329,45 @@ main[data-view="call"]:has(.call-layout[data-analysis-open="true"]) { height: 10
   .live-detail-heading h3, .transcript-title { font-size: 1rem; }
   .live-analysis .transcript-lines li, .live-analysis .transcript-evidence { padding-block: 8px; }
   .live-analysis .transcript-lines li[data-interactive] { padding: 0; }
-  .live-analysis .risk-overview { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 16px; }
-  .risk-current { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-  .risk-current > .analysis-verdict { flex-direction: row; }
-  .risk-current .analysis-verdict .verdict-ring { width: 96px; }
-  .risk-trend { padding-left: 0; border-left: 0; }
-  .risk-trend > h3 { font-size: 1rem; }
+  .live-analysis .risk-overview { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "current" "trend" "tactics"; grid-auto-rows: max-content; gap: 12px; padding-top: 12px; overflow-y: auto; scrollbar-width: none; }
+  .risk-card { gap: 10px; padding: 12px 14px; border-radius: 12px; }
+  .risk-card h3 { font-size: .9375rem; }
+  .risk-current { --ring: 88px; }
+  .live-analysis .risk-current > .analysis-verdict { container-type: normal; }
+  .risk-monitor { display: none; }
+  .live-analysis .risk-current > .analysis-verdict { display: flex; flex-direction: row; justify-content: flex-start; gap: 14px; }
+  .live-analysis .risk-current .analysis-verdict .verdict-ring { width: var(--ring); }
+  .live-analysis .risk-current .analysis-verdict .verdict-copy { inset: 0; padding: 0; }
+  .live-analysis .risk-current .verdict-copy > :is(.shield, span) { display: none; }
+  .live-analysis .risk-current .verdict-copy > .verdict-score { font-size: 1.375rem; }
+  .verdict-badge { max-width: none; transform: none; }
+  .risk-stats { padding: 8px 0; }
+  .risk-stats > div { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 0 6px; }
+  .risk-stats svg { display: none; }
+  .risk-stats dt { font-size: .75rem; }
+  .risk-stats dd { font-size: .9375rem; }
+  .risk-trend .risk-timeline { flex: none; }
+  .risk-trend .risk-timeline-plot { flex: none; height: clamp(130px, 24vh, 200px); }
+  .risk-now { padding: 2px 8px; font-size: .75rem; }
+  .risk-tactics li { grid-template-columns: 18px minmax(0, 1fr) auto; row-gap: 2px; padding: 8px 10px; }
+  .risk-tactics li > p { grid-column: 2 / -1; }
+  .risk-tactics ul, ol.risk-events { flex: none; overflow: visible; }
+  /* 낮은 그래프를 가리지 않도록 좁은 화면에서는 팝업을 그래프 폭에 맞춰 바로 위(카드 제목 자리)에 띄운다. */
+  .risk-marker-popup { inset-inline: 0 !important; top: auto !important; bottom: 100%; width: auto; max-width: none; --dx: 0; --dy: -4px; }
+  .risk-card-head { flex-wrap: wrap; }
+  .risk-events li { grid-template-columns: auto auto minmax(0, 1fr); gap: 4px 10px; padding: 8px 10px; }
+  .risk-events li > p { grid-column: 1 / -1; grid-row: 2; white-space: normal; }
+  .risk-event-tag { justify-self: end; }
 }
 .analysis-progress { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 10px 0; color: #cbd7dc; font-size: .8125rem; line-height: 1.5; border-bottom: 1px solid #ffffff18; }
 .analysis-progress strong { color: #93e3c2; }
 .analysis-progress[data-status="failed"] strong, .judged[data-status="failed"] { color: #ffb4a9; }
 .analysis-progress p { flex-basis: 100%; margin: 0; }
 .live-analysis .transcript-lines li.context-flash { outline: 2px solid #9bbecf; outline-offset: -2px; }
+/* 낮은 모바일 화면에서는 통화 현황(참가자는 하단 바에도 있음)을 숨겨 링과 그래프가 스크롤 없이 함께 보이게 한다. */
+@media (max-width: 800px) and (max-height: 700px) {
+  .risk-current { --ring: 64px; }
+  .live-analysis .risk-current .verdict-copy > .verdict-score { font-size: 1.0625rem; }
+  .risk-stats { display: none; }
+  .risk-trend .risk-timeline-plot { height: clamp(96px, 18vh, 200px); }
+}
