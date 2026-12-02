@@ -372,7 +372,10 @@ test("risk chart marks newly detected tactics and shows their events on hover", 
   await publish(page, "warning", { eventSeq: 2, level: "WARN", score: 86, reason: "송금 요구", evidenceSeqs: [1],
     findings: [{ code: "F1", name: "자산 넘기기", points: 40, reason: "송금 요구", evidenceSeqs: [1] }] });
   const marker = page.getByTestId("risk-chart-marker");
-  await expect(marker).toHaveCount(1);
+  // 점수는 3초 동안 사선으로 오르고, 다 오른 뒤 표시점이 찍힌다.
+  await expect(marker).toHaveCount(0);
+  await expect(page.locator(".risk-chart-line").last()).toHaveAttribute("d", /L/);
+  await expect(marker).toHaveCount(1, { timeout: 6000 });
   await expect(marker).toHaveAttribute("data-level", "danger");
   await expect(page.getByTestId("risk-events")).toHaveCount(0);
   const box = (await marker.boundingBox())!;
