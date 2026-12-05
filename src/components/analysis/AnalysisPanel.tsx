@@ -58,7 +58,7 @@ export function AnalysisPanel({
   const current = analysis.progress.current;
   const currentStatus = current ? jobStatus(current) : null;
   const riskBand = alert?.level === "WARN" ? "danger" : alert || (measured && score >= 40) ? "caution" : measured ? "safe" : "idle";
-  const disconnected = analysis.streamDown || analysis.stateDown || Object.values(analysis.tracks).some((track) => track === "retrying" || track === "stopped" || track === "rejected");
+  const disconnected = analysis.connectionDegraded;
   const resultState = alert && on ? riskBand : !on || disconnected ? "pending" : currentStatus === "failed" ? "failed" : !measured || currentStatus !== "completed" ? "pending" : riskBand;
   const resultText = resultState === "danger" ? "위험이 감지됐어요" : resultState === "caution" ? "주의가 필요해요" : !on ? "분석이 꺼져 있어요" : disconnected ? "분석 연결 확인 중" : currentStatus === "failed" ? "분석 실패" : resultState === "pending" ? "통화를 분석하고 있어요" : "안전해요";
   const hasFindings = !!alert || (status === "on" && falsePositive) || !!action;
@@ -128,7 +128,7 @@ export function AnalysisPanel({
             <h3>실시간 위험도 추이</h3>
             {measured && <span className="risk-now">현재 위험도 {score}%</span>}
           </div>
-          <RiskTimeline samples={riskHistory} live={status === "on" && analysis.riskLive && !disconnected} visible={visible && view === "risk"} expanded
+          <RiskTimeline samples={riskHistory} live={analysis.connectionReady && analysis.riskLive} visible={visible && view === "risk"} expanded
             events={events} renderEvents={(marked) => <ol className="risk-events" data-testid="risk-events">
               {marked.map((event) => <li key={event.key} data-level={event.level}>
                 <time>{eventTimeFormat.format(event.at)}</time>

@@ -44,10 +44,9 @@ type WatchState = "off" | "starting" | "listening" | "degraded" | "SUSPECT" | "W
 
 /** 실제 연결 상태로만 정한다. 음성이 분석 서버에 닿고 있을 때만 listening 이다 */
 function watchState(analysis: ReturnType<typeof useAnalysis>): { state: WatchState; degraded: boolean } {
-  const { status, tracks, streamDown, alert } = analysis;
+  const { status, tracks, connectionDegraded: degraded, alert } = analysis;
   if (status !== "on" && status !== "starting") return { state: "off", degraded: false };
   const states = Object.values(tracks);
-  const degraded = streamDown || analysis.stateDown || states.some((s) => s === "retrying" || s === "stopped" || s === "rejected");
   if (alert) return { state: alert.level, degraded };
   if (degraded) return { state: "degraded", degraded };
   return { state: states.includes("open") ? "listening" : "starting", degraded };

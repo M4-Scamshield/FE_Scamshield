@@ -36,6 +36,7 @@ export interface RiskSample {
 const RISK_HISTORY_LIMIT = 1200;
 // 조회가 오래 멈추면 마지막 점수를 무기한 실시간 값처럼 이어 그리지 않는다.
 export const RISK_SAMPLE_STALE_MS = 4500;
+const CONNECTION_RECOVERY_MS = 3000;
 
 /**
  * AI 가 위험으로 판정한 사기 수법 하나 (예: F1 자산 넘기기).
@@ -107,6 +108,28 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
   const [lines, setLines] = useState<TranscriptLine[]>([]);
   const [streamDown, setStreamDown] = useState(false);
   const [stateDown, setStateDown] = useState(false);
+  const [connectionWarning, setConnectionWarning] = useState(false);
+  const trackStates = Object.values(tracks);
+  const connectionFailed = streamDown || stateDown || trackStates.some((state) => state === "retrying" || state === "stopped" || state === "rejected");
+  const connectionReady = status === "on" && !connectionFailed && trackStates.length > 0 && trackStates.every((state) => state === "open");
+  const analysisActive = status === "on" || status === "starting";
+
+  // 재접속 직후 다시 끊겨도 경고를 유지하고, 정상 연결이 지속될 때만 숨긴다.
+  useEffect(() => {
+    if (!analysisActive) {
+      setConnectionWarning(false);
+      return;
+    }
+    if (connectionFailed) {
+      setConnectionWarning(true);
+      return;
+    }
+    if (!connectionReady || !connectionWarning) return;
+    const timer = setTimeout(() => setConnectionWarning(false), CONNECTION_RECOVERY_MS);
+    return () => clearTimeout(timer);
+  }, [analysisActive, connectionFailed, connectionReady, connectionWarning]);
+
+  const connectionDegraded = analysisActive && (connectionFailed || connectionWarning);
   const [progress, setProgress] = useState(EMPTY_PROGRESS);
   const progressRef = useRef(EMPTY_PROGRESS);
   const judgedEventRef = useRef(0);
@@ -368,5 +391,5 @@ export function useAnalysis(micStream: MediaStream | null, joined: JoinedInfo | 
     [action],
   );
 
-  return { status, error, alert, warnings, action, tracks, lines, streamDown, stateDown, progress, judged, riskHistory, riskLive, chatChecks, retryChatCheck, enable, disable, reply };
+  return { status, error, alert, warnings, action, tracks, lines, streamDown, stateDown, connectionDegraded, connectionReady, progress, judged, riskHistory, riskLive, chatChecks, retryChatCheck, enable, disable, reply };
 }

@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from "@playwright/test";
+import { test, expect, type Page, type Route, type WebSocketRoute } from "@playwright/test";
 import { setup, join } from "./helpers/call";
 
 const completedResult = (score: number) => ({ eventSeq: 1, callId: "live-analysis", jobId: 1, attempt: 1,
@@ -36,6 +36,66 @@ async function publish(page: Page, type: string, data: Record<string, unknown>) 
     new MessageEvent(type, { data: JSON.stringify(data) }),
   ), { type, data });
 }
+
+test("audio reconnects keep the warning fixed until the connection stays healthy", async ({ page, context }) => {
+  await page.clock.install();
+  const sockets: WebSocketRoute[] = [];
+  const sending = new Set<WebSocketRoute>();
+  await context.routeWebSocket(/\/ws\/audio\?/, (socket) => {
+    sockets.push(socket);
+    socket.onMessage(() => sending.add(socket));
+  });
+  await join(page, "나");
+  await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
+  await expect.poll(() => sending.size).toBe(1);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  const warning = page.locator(".watch-warn");
+  await expect(warning).toHaveCount(0);
+  sockets[0].close({ code: 1011, reason: "STT unavailable" });
+  await expect(warning).toBeVisible();
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await page.clock.runFor(500);
+    await expect.poll(() => sockets.length).toBe(attempt + 1);
+    await expect.poll(() => sending.has(sockets[attempt])).toBe(true);
+    await page.clock.runFor(2000);
+    await expect(warning).toBeVisible();
+    await expect(page.getByTestId("analysis-connection")).toBeVisible();
+    sockets[attempt].close({ code: 1011, reason: "STT unavailable" });
+    await expect(warning).toBeVisible();
+  }
+
+  await page.clock.runFor(500);
+  await expect.poll(() => sockets.length).toBe(4);
+  await expect.poll(() => sending.has(sockets[3])).toBe(true);
+  await page.clock.runFor(2900);
+  await expect(warning).toBeVisible();
+  await page.clock.runFor(200);
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByTestId("analysis-connection")).toHaveCount(0);
+});
+
+test("another analysis disconnect resets the warning recovery delay", async ({ page }) => {
+  await page.clock.install();
+  await join(page, "나");
+  await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
+  await expect(page.getByTestId("risk-chart-point")).toBeVisible();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  const warning = page.locator(".watch-warn");
+  await page.evaluate(() => (window as any).__testAnalysisEvents.onerror());
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => (window as any).__testAnalysisEvents.onopen());
+  await page.clock.runFor(2000);
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => (window as any).__testAnalysisEvents.onerror());
+  await page.clock.runFor(2000);
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => (window as any).__testAnalysisEvents.onopen());
+  await page.clock.runFor(2900);
+  await expect(warning).toBeVisible();
+  await page.clock.runFor(200);
+  await expect(warning).toHaveCount(0);
+});
 
 test("risk timeline advances between delayed responses without inventing samples and breaks after a stall", async ({ page, context }) => {
   await page.clock.install();
