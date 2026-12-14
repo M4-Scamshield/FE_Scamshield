@@ -5,6 +5,11 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: "http://127.0.0.1:4174",
+    // 개인정보 동의 팝업은 이미 동의한 상태로 시작한다
+    storageState: {
+      cookies: [],
+      origins: [{ origin: "http://127.0.0.1:4174", localStorage: [{ name: "scamshield.consent.v3", value: "test" }] }],
+    },
     launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
   },
   webServer: {

@@ -90,3 +90,23 @@ summary { padding: 8px 12px; font-size: var(--text-small); color: var(--muted); 
 
 .status.inline { color: var(--muted); font-size: var(--text-small); }
 .status.inline[data-status="room-full"] { color: var(--danger); }
+
+/* 개인정보 동의 팝업 */
+.consent { max-width: 520px; width: calc(100% - 32px); padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
+.consent::backdrop { background: rgb(0 0 0 / .6); }
+.consent h2 { margin: 0; font-size: var(--text-heading); }
+.consent { max-height: calc(100vh - 32px); overflow-y: auto; }
+.consent .sub { margin-bottom: 16px; }
+.consent-section { padding: 14px 0; border-top: 1px solid var(--line); }
+.consent h3 { margin: 0 0 10px; font-size: var(--text-body); }
+.consent-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: var(--text-small); font-weight: var(--weight-semibold); cursor: pointer; }
+.consent-check input { width: 18px; height: 18px; accent-color: var(--safe); }
+.consent-note a { color: var(--safe); }
+.consent-actions .primary:disabled { opacity: .4; cursor: not-allowed; filter: none; }
+.consent dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; font-size: var(--text-small); line-height: 1.6; }
+.consent dt { color: var(--muted); font-weight: var(--weight-semibold); }
+.consent dd { margin: 0; }
+.consent-note { margin: 16px 0 0; color: var(--muted); font-size: var(--text-small); }
+.consent-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.consent-actions button { padding: 13px 18px; border-radius: 6px; }
+.consent-actions .primary { margin-top: 0; }

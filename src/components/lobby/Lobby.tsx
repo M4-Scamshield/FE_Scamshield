@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { useCall } from "../../hooks/call/useCall";
+import { ConsentDialog, hasConsented } from "./ConsentDialog";
 
 export interface LobbyDefaults {
   room: string;
@@ -19,13 +20,16 @@ export function readLobbyDefaults(): LobbyDefaults {
 export function Lobby({ call, defaults }: { call: ReturnType<typeof useCall>; defaults: LobbyDefaults }) {
   const [room, setRoom] = useState(defaults.room);
   const [name, setName] = useState(defaults.name);
+  const [askConsent, setAskConsent] = useState(false);
+  const start = () => call.start({ room: room.trim() || "M4", name: name.trim() || "참가자" });
 
   return (
     <form
       className="lobby"
       onSubmit={(e) => {
         e.preventDefault();
-        call.start({ room: room.trim() || "M4", name: name.trim() || "참가자" });
+        if (hasConsented()) start();
+        else setAskConsent(true);
       }}
     >
       <h1>통화 시작하기</h1>
@@ -48,6 +52,15 @@ export function Lobby({ call, defaults }: { call: ReturnType<typeof useCall>; de
         </span>
       )}
       {call.error && <p role="alert" className="error">{call.error}</p>}
+      {askConsent && (
+        <ConsentDialog
+          onAgree={() => {
+            setAskConsent(false);
+            start();
+          }}
+          onCancel={() => setAskConsent(false)}
+        />
+      )}
     </form>
   );
 }
