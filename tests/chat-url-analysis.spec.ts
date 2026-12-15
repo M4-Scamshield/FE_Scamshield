@@ -1,13 +1,18 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { setup, join } from "./helpers/call";
-import { containsChatUrl, summarizeUrlResults } from "../src/hooks/analysis/chatUrlState";
-import type { UrlAnalysis } from "../src/api/analysis/analysisApi";
+import { containsChatNumber, containsChatUrl, summarizeUrlResults } from "../src/hooks/analysis/chatUrlState";
+import type { LookupAnalysis, UrlAnalysis } from "../src/api/analysis/analysisApi";
 
 const callId = "chat-analysis";
 const urlResult = (messageId: string, senderId: string, judgment = "unknown", overrides = {}): UrlAnalysis => ({
   messageId, senderId, seq: 1, url: "https://example.com/", judgment,
   reason: judgment === "risky" ? "위험 URL이 감지됐어요." : "신고 이력이 없으며 안전을 보장하지 않아요.",
   tool: { status: judgment === "risky" ? "flagged" : "not_found", detail: "조회 결과", is_mock: false }, ...overrides,
+});
+const lookupResult = (messageId: string, senderId: string, type: "account" | "phone", value: string, judgment = "risky"): LookupAnalysis => ({
+  messageId, senderId, seq: 1, type, value, judgment,
+  reason: judgment === "risky" ? "사기 신고 이력이 있는 계좌입니다." : "신고 이력이 조회되지 않았습니다. 안전하다는 뜻은 아닙니다.",
+  tool: { status: judgment === "risky" ? "flagged" : "not_found", detail: "조회 결과", is_mock: true },
 });
 const resultEvent = (eventSeq: number, url_analyses: UrlAnalysis[], overrides = {}) => ({
   eventSeq, callId, jobId: eventSeq, attempt: 1, stateVersion: eventSeq, coveredFrom: 1, coveredTo: 1,
@@ -65,6 +70,17 @@ test("recognizes backend URL candidates without submitting emails or credential 
   expect(summarizeUrlResults([urlResult("a", "p", "error"), urlResult("a", "p", "risky")]).status).toBe("danger");
 });
 
+test("recognizes the agent's account and phone candidates", () => {
+  for (const text of ["111-222-3333-4444로 보내래요", "010-0000-1111", "02-1588-2100으로 전화", "1588-1234", "32861211967524"]) {
+    expect(containsChatNumber(text), text).toBe(true);
+  }
+  for (const text of ["일반 채팅", "15000000원", "02-112", "1234", "https://example.com/12345678901"]) {
+    expect(containsChatNumber(text), text).toBe(false);
+  }
+  expect(summarizeUrlResults([lookupResult("a", "p", "account", "1", "risky")]).status).toBe("danger");
+  expect(summarizeUrlResults([lookupResult("a", "p", "phone", "1", "unknown")]).status).toBe("safe");
+});
+
 test("submits the full public message once from its sender and shares SSE results without changing call risk", async ({ page, context }) => {
   const requests: { body: any; authorization: string | undefined }[] = [];
   await context.route(`**/api/analysis/calls/${callId}/chats`, (route) => {
@@ -81,8 +97,10 @@ test("submits the full public message once from its sender and shares SSE result
   await page.getByRole("combobox", { name: "채팅 대화 선택" }).selectOption("");
   const text = "여기서 확인하세요\nhttps://example.com/a?x=1 그리고 example.org";
   await send(page, text);
-  await expect.poll(() => requests.length).toBe(1);
-  const { body, authorization } = requests[0];
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[0].body).toEqual({ messageId: expect.any(String), senderId: "participant-1", text: "일반 메시지" });
+  await expect(message(page, "participant-1", requests[0].body.messageId).locator(".chat-url-check")).toHaveCount(0);
+  const { body, authorization } = requests[1];
   expect(body).toEqual({ messageId: expect.any(String), senderId: "participant-1", text });
   expect(authorization).toBe("Bearer chat-token");
   for (const target of [page, other]) await expect(message(target, body.senderId, body.messageId).locator(".chat-url-check")).toHaveAttribute("data-status", "checking");
@@ -100,7 +118,7 @@ test("submits the full public message once from its sender and shares SSE result
   await badge.click();
   await expect(message(page, body.senderId, body.messageId).locator(".chat-url-notice")).toHaveText("위험이 감지된 링크예요. 접속하거나 개인정보를 입력하지 마세요.");
   await expect(page.locator(".chat-url-detail, .chat-url-mock")).toHaveCount(0);
-  expect(requests).toHaveLength(1);
+  expect(requests).toHaveLength(2);
   await page.screenshot({ path: "test-results/chat-url-analysis.png", animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(badge).toBeVisible();
@@ -234,4 +252,26 @@ test("times out a missing result and accepts a late result after the deadline", 
   await expect(page.locator(".chat-url-check")).toHaveAttribute("data-status", "unavailable");
   await publish(page, "analysis_result", resultEvent(10, [urlResult(body.messageId, body.senderId, "risky")]));
   await expect(page.locator(".chat-url-check")).toHaveAttribute("data-status", "danger");
+});
+
+test("shows account and phone lookups on the chat without changing call risk", async ({ page, context }) => {
+  let body: any;
+  await context.route(`**/api/analysis/calls/${callId}/chats`, (route) => { body = route.request().postDataJSON(); return route.fulfill({ status: 202, json: {} }); });
+  await join(page, "나");
+  const other = await context.newPage();
+  await join(other, "상대");
+  await openChat(page);
+  await send(page, "이 계좌로 보내래요 111-222-3333-4444");
+  await expect.poll(() => !!body).toBe(true);
+  const check = message(page, body.senderId, body.messageId).locator(".chat-url-check");
+  await expect(check).toHaveAttribute("data-status", "checking");
+  await publish(page, "analysis_result", resultEvent(2, [], {
+    lookup_analyses: [lookupResult(body.messageId, body.senderId, "account", "11122233334444")] }));
+  await expect(check).toHaveAttribute("data-status", "danger");
+  const badge = message(page, body.senderId, body.messageId).getByRole("button", { name: "번호 조회: 위험", exact: true });
+  await badge.click();
+  await expect(check.locator(".chat-url-notice")).toHaveText("사기 신고 이력이 있는 계좌입니다. 송금하거나 개인정보를 알려주지 마세요.");
+  await page.getByRole("tab", { name: "실시간 위험도", exact: true }).click();
+  await expect(page.getByRole("meter", { name: "통화 위험도" })).toHaveAttribute("aria-valuenow", "57");
+  await page.screenshot({ path: "test-results/chat-lookup-analysis.png", animations: "disabled" });
 });

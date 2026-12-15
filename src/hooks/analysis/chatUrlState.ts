@@ -1,10 +1,12 @@
-import type { UrlAnalysis } from "../../api/analysis/analysisApi";
+import type { LookupAnalysis, UrlAnalysis } from "../../api/analysis/analysisApi";
+
+export type ChatCheckResult = UrlAnalysis | LookupAnalysis;
 
 export type ChatUrlStatus = "checking" | "safe" | "danger" | "unavailable";
 export interface ChatUrlCheck {
   status: ChatUrlStatus;
   reason: string;
-  results: UrlAnalysis[];
+  results: ChatCheckResult[];
   retryable?: boolean;
 }
 
@@ -26,10 +28,21 @@ export function containsChatUrl(text: string): boolean {
   });
 }
 
-export function summarizeUrlResults(results: UrlAnalysis[]): ChatUrlCheck {
+// 에이전트 extract_numbers와 같은 규칙. URL을 빼고 숫자·하이픈 묶음을 전화번호, 10~14자리를 계좌로 본다.
+const NUMBER_CANDIDATE = /(?<!\d)\d(?:-?\d)*(?!\d)/g;
+const PHONE = /^(?:01[016789]|02|0[3-7]\d)\d{7,8}$/;
+const REP_PHONE = /^1[5-9]\d\d-\d{4}$/;
+export function containsChatNumber(text: string): boolean {
+  return [...text.replace(URL_CANDIDATE, " ").matchAll(NUMBER_CANDIDATE)].some(([token]) => {
+    const digits = token.replaceAll("-", "");
+    return PHONE.test(digits) || REP_PHONE.test(token) || (digits.length >= 10 && digits.length <= 14);
+  });
+}
+
+export function summarizeUrlResults(results: ChatCheckResult[]): ChatUrlCheck {
   // 완료된 미탐지 결과는 요청된 이진 UI에서 '안전'으로 표시한다.
   // 안전 보장은 아니므로 버튼을 누르면 한계를 알린다. 조회 오류는 별도로 유지한다.
-  const statusFor = (result: UrlAnalysis): ChatUrlStatus => {
+  const statusFor = (result: ChatCheckResult): ChatUrlStatus => {
     if (result.judgment === "risky" || result.judgment === "caution") return "danger";
     if (result.judgment === "safe" || (result.judgment === "unknown" && result.tool?.status === "not_found")) return "safe";
     return "unavailable";

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { sendAnalysisChat, type AnalysisCall, type AnalysisResultEvent, type ChatReceivedEvent, type UrlAnalysis } from "../../api/analysis/analysisApi";
+import { sendAnalysisChat, type AnalysisCall, type AnalysisResultEvent, type ChatReceivedEvent } from "../../api/analysis/analysisApi";
 import { CHAT_HISTORY_LIMIT, type ChatMessage } from "../../types/chat";
 import { statusForSeq, type AnalysisProgressState } from "./analysisState";
-import { chatMessageKey, containsChatUrl, summarizeUrlResults, type ChatUrlCheck } from "./chatUrlState";
+import { chatMessageKey, containsChatNumber, containsChatUrl, summarizeUrlResults, type ChatCheckResult, type ChatUrlCheck } from "./chatUrlState";
 import type { AnalysisStatus } from "./useAnalysis";
 
 const RESULT_WAIT_MS = 60_000;
 interface Submission { state: "pending" | "accepted" | "failed" | "ignored"; reason?: string }
-interface Result { eventSeq: number; results: UrlAnalysis[] }
+interface Result { eventSeq: number; results: ChatCheckResult[] }
 const bounded = <T,>(map: Map<string, T>, key: string, value: T) => {
   const next = new Map(map);
   next.delete(key);
@@ -27,7 +27,9 @@ export function useChatUrlAnalysis(messages: ChatMessage[], selfId: string | und
   const generation = useRef(0);
   const [now, setNow] = useState(Date.now);
   const [startedAt, setStartedAt] = useState(new Map<string, number>());
-  const urlMessages = useMemo(() => messages.filter((message) => message.recipientId === undefined && containsChatUrl(message.text)), [messages]);
+  // 전체채팅은 모두 분석에 보내고, 조회 대상(URL·계좌·전화번호)이 있는 메시지에만 검사 표시를 단다.
+  const publicMessages = useMemo(() => messages.filter((message) => message.recipientId === undefined), [messages]);
+  const urlMessages = useMemo(() => publicMessages.filter((message) => containsChatUrl(message.text) || containsChatNumber(message.text)), [publicMessages]);
 
   const reset = useCallback(() => {
     generation.current++;
@@ -47,8 +49,8 @@ export function useChatUrlAnalysis(messages: ChatMessage[], selfId: string | und
   }, []);
 
   const receiveResult = useCallback((event: AnalysisResultEvent) => {
-    const groups = new Map<string, UrlAnalysis[]>();
-    for (const result of event.url_analyses ?? []) {
+    const groups = new Map<string, ChatCheckResult[]>();
+    for (const result of [...(event.url_analyses ?? []), ...(event.lookup_analyses ?? [])]) {
       const key = chatMessageKey(result.senderId, result.messageId);
       groups.set(key, [...(groups.get(key) ?? []), result]);
     }
@@ -75,7 +77,7 @@ export function useChatUrlAnalysis(messages: ChatMessage[], selfId: string | und
       }
       return next;
     });
-    for (const message of urlMessages) {
+    for (const message of publicMessages) {
       const key = chatMessageKey(message.senderId, message.id);
       // 수신자는 제출하지 않는다. 같은 ID의 재시도는 BE에서 중복 제거한다.
       if (message.senderId !== selfId || submitted.current.has(key)) continue;
@@ -95,7 +97,7 @@ export function useChatUrlAnalysis(messages: ChatMessage[], selfId: string | und
     }
     const retained = new Set(messages.map((message) => chatMessageKey(message.senderId, message.id)));
     submitted.current.forEach((key) => { if (!retained.has(key)) submitted.current.delete(key); });
-  }, [messages, urlMessages, selfId, status, callRef, submissions]);
+  }, [messages, publicMessages, urlMessages, selfId, status, callRef, submissions]);
 
   const retry = useCallback((senderId: string, messageId: string) => {
     const key = chatMessageKey(senderId, messageId);
