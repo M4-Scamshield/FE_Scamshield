@@ -26,7 +26,7 @@ export async function sendAnalysisChat(call: AnalysisCall, message: AnalysisChat
     signal,
   });
   if (res.status === 204) return "ignored";
-  if (res.status !== 202) throw new Error(`URL 검사 요청 실패 (HTTP ${res.status})`);
+  if (res.status !== 202) throw new Error(`채팅 분석 요청 실패 (HTTP ${res.status})`);
   return "accepted";
 }
 
@@ -36,6 +36,18 @@ export interface ChatReceivedEvent {
   seq: number;
   trackId: string;
   messageId: string;
+}
+
+/** 채팅의 계좌·전화번호 조회 결과. 통화 위험 점수에는 더하지 않는다. */
+export interface LookupAnalysis {
+  messageId: string;
+  senderId: string;
+  seq: number;
+  type: "account" | "phone";
+  value: string;
+  judgment: string;
+  reason: string;
+  tool: { status: string; detail: string; is_mock: boolean };
 }
 
 export interface UrlAnalysis {
@@ -140,6 +152,7 @@ export interface AnalysisFinding {
 export interface AnalysisResultEvent extends AnalysisJobEvent {
   call_analyzed?: boolean;
   url_analyses?: UrlAnalysis[];
+  lookup_analyses?: LookupAnalysis[];
   analysis_status: "completed" | "failed";
   status: string | null;
   score: number | null;

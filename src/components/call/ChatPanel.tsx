@@ -160,13 +160,17 @@ function ChatUrlBadge({ check, onRetry, onToggleNotice }: { check: ChatUrlCheck;
   const [expanded, setExpanded] = useState(false);
   const noticeId = useId();
   useEffect(() => setExpanded(false), [check.status]);
-  const notice = check.status === "safe"
+  const number = check.results.length > 0 && check.results.every((result) => "type" in result);
+  const notice = number
+    ? check.status === "safe" ? "사기 신고 이력이 없다는 뜻이며 안전을 보장하지 않아요. 송금·인증번호 전달 전에는 공식 번호로 다시 확인해 주세요."
+      : check.status === "danger" ? `${check.reason} 송금하거나 개인정보를 알려주지 마세요.` : check.reason
+    : check.status === "safe"
     ? "안전 표시는 사이트의 안전을 보장하지 않아요. 로그인 정보·인증번호 입력이나 파일 다운로드 전에는 주소를 다시 확인해 주세요."
     : check.status === "danger" ? "위험이 감지된 링크예요. 접속하거나 개인정보를 입력하지 마세요." : check.reason;
   const label = CHAT_URL_LABELS[check.status];
   return <div className="chat-url-check" data-status={check.status}>
     {check.status === "checking" ? <span className="chat-url-badge" role="status">{label}</span>
-      : <button type="button" className="chat-url-badge" aria-label={`URL 검사: ${CHAT_URL_LABELS[check.status]}`}
+      : <button type="button" className="chat-url-badge" aria-label={`${number ? "번호 조회" : "URL 검사"}: ${CHAT_URL_LABELS[check.status]}`}
         aria-expanded={expanded} aria-controls={noticeId} onClick={() => { setExpanded((value) => !value); onToggleNotice(); }}>{label}</button>}
     {check.retryable && <button type="button" className="chat-url-retry" onClick={onRetry}>다시 검사</button>}
     <span id={noticeId} className="chat-url-notice" role="status" hidden={!expanded}>{notice}</span>
